@@ -1669,3 +1669,13 @@ def test_T9_union_bounds_keep_ast_latitude_edge_and_the_parent_frame(c1, c2):
 	for centre in ([10, 20], [11, 20]):
 		gal = SkyCoord(centre[0], centre[1], unit="deg", frame="icrs").galactic
 		assert lower[0] <= gal.l.deg <= upper[0] and lower[1] <= gal.b.deg <= upper[1]
+
+
+def test_T9_union_bounds_ignore_an_equinox_that_does_not_apply_to_the_frame():
+	''' T9: ICRS members differing only in a meaningless Equinox attribute are one frame: the wrap-aware cover still applies '''
+	first = ASTCircle(center=[355, 0], radius=3)
+	first.astObject.set("Equinox=1950")
+	union = first | ASTCircle(center=[5, 60], radius=3)
+	assert union.pointInRegion([0, 60])
+	lower, upper = (np.asarray(x, dtype=float) for x in union.bounds)
+	assert lower[0] == pytest.approx(352.0, abs=0.01) and upper[0] < 20.0
