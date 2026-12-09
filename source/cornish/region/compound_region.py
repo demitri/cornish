@@ -275,6 +275,19 @@ def _wrapped_longitude_cover(spans) -> Tuple[float, float]:
 	return lower, lower + extent
 
 
+def _frame_signature(region) -> Tuple[str, str]:
+	''' The sky system and equinox of the frame ``region`` lives in '''
+	frame = region.astObject.getregionframe()
+	return frame.get("System"), frame.get("Equinox")
+
+
+def _members_share_frame(region, signature) -> bool:
+	''' True when every non-compound member of ``region`` lives in the frame ``signature`` (a mapped compound's children keep their own) '''
+	if isinstance(region, ASTCompoundRegion):
+		return all(_members_share_frame(member, signature) for member in region.components)
+	return _frame_signature(region) == signature
+
+
 def _union_frame_bounds(region) -> Tuple[np.ndarray, np.ndarray]:
 	'''
 	Frame-unit (lower, upper) bounds of ``region`` for the wrap-aware union path:
@@ -442,11 +455,17 @@ class ASTCompoundRegion(ASTRegion):
 	def _isSkyUnion(self) -> bool:
 		''' True for a non-negated union on a sky frame: the case whose bounds are the cover of its members' '''
 		return (not self.isNegated and self.operation == RegionOperation.OR
-		        and bridge.is_sky(self.astObject))
+		        and bridge.is_sky(self.astObject)
+		        and _members_share_frame(self, _frame_signature(self)))
 
 	def _unionCover(self) -> Tuple[np.ndarray, np.ndarray]:
 		''' Verified frame-unit bounds of a sky union, from its members' bounds (longitude wrap-aware). '''
 		lower, upper = _union_frame_bounds(self)
+		# a circle's own bounds can fall short of its edge, so the cover is never
+		# allowed to shrink AST's latitude range for the union
+		ast_lower, ast_upper = self.astObject.getregionbounds()
+		lower = np.array([lower[0], min(lower[1], ast_lower[1])])
+		upper = np.array([upper[0], max(upper[1], ast_upper[1])])
 		probe_points, offset = _box_escape_points(self.astObject, lower, upper)
 		_verify_encloses(self.astObject, probe_points, offset, "bounds")
 		return lower, upper
