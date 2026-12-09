@@ -913,6 +913,7 @@ def test_T12_dilatedBy_invalid(c1):
 def test_T12_scaledBy(c1):
 	''' T12: scaling contracts '''
 	assert c1.scaledBy(2).radius.to_value(u.deg) == pytest.approx(2.0)
+	assert (~c1).scaledBy(1).isNegated and (~c1).dilatedBy(0).isNegated # negation survives a rebuild
 	with pytest.raises(TypeError):
 		c1.scaledBy(True)
 	with pytest.raises(TypeError):
@@ -1223,8 +1224,9 @@ def test_T9_negated_leaf_bounds_raise(c1, accessor):
 @pytest.mark.parametrize("accessor", ["bounds", "boundingBox"])
 def test_T9_polar_circle_bounds_do_not_raise(accessor):
 	''' A polar circle spans every longitude: wrapped probes land inside it and must not read as escapes '''
-	circle = ASTCircle(center=[0, 90], radius=10)
-	getattr(circle, accessor)() if accessor != "bounds" else circle.bounds
+	for circle in (ASTCircle(center=[0, 90], radius=10),
+	               ASTCircle(center=[10, 20], radius=179.5)):  # the ring is capped inside this one
+		getattr(circle, accessor)() if accessor != "bounds" else circle.bounds
 
 
 def test_T9_empty_compound_bounding_circle_raises(c1):

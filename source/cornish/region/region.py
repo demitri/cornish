@@ -283,8 +283,11 @@ def _disc_escape_points(ast_region: Ast.Region, centre, radius:float) -> Tuple[l
 		ring_radius = min(_ESCAPE_RING_FACTOR * radius
 		                  + bridge.to_frame_distance(_ESCAPE_RING_PAD_DEG, ast_region),
 		                  bridge.to_frame_distance(_ESCAPE_RING_MAX_DEG, ast_region))
-		points = _ring_points(ast_region, centre, ring_radius)
-		points.append(np.asarray(frame.norm([centre[0] + math.pi, -centre[1]]), dtype=float))
+		# the 179 deg cap can leave the ring inside a claimed disc of nearly the whole
+		# sphere, and the antipode is inside one of 180 deg: probe only what is outside
+		points = _ring_points(ast_region, centre, ring_radius) if ring_radius > radius else []
+		if radius < bridge.to_frame_distance(180.0, ast_region):
+			points.append(np.asarray(frame.norm([centre[0] + math.pi, -centre[1]]), dtype=float))
 	else:
 		ring_radius = _ESCAPE_RING_FACTOR * radius
 		points = _ring_points(ast_region, centre, ring_radius)

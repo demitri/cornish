@@ -141,6 +141,8 @@ class ASTCircle(ASTRegion):
 		new = ASTCircle(frame=self.frame(), center=self.centre, radius=new_radius,
 		                uncertainty=self._uncertainty)
 		new.wcs = self.wcs # single-parent operation preserves provenance (§2.3)
+		if self.isNegated: # the constructor builds an un-negated circle; membership must not flip
+			new.negate()
 		return new
 
 	def dilatedBy(self, distance:Union[float, u.Quantity]) -> "ASTCircle":
