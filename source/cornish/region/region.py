@@ -320,6 +320,10 @@ def _box_escape_points(ast_region: Ast.Region, lower, upper) -> Tuple[list, floa
 	if bridge.is_sky(ast_region):                   # sky frames are 2D by construction
 		points.append(np.array([centre[0] + math.pi, -centre[1]]))
 	normed = [np.asarray(frame.norm(list(point)), dtype=float) for point in points]
+	# Normalisation wraps a probe back (e.g. past a pole, or past a full 0-360
+	# longitude span); a probe that lands inside the claimed box proves nothing.
+	normed = [point for point in normed
+	          if np.any(point < lower) or np.any(point > upper)]
 	return normed, _corroboration_offset(ast_region, float(np.max(reach)))
 
 

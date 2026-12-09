@@ -1220,6 +1220,13 @@ def test_T9_negated_leaf_bounds_raise(c1, accessor):
 		getattr(negated, accessor)() if accessor != "bounds" else negated.bounds
 
 
+@pytest.mark.parametrize("accessor", ["bounds", "boundingBox"])
+def test_T9_polar_circle_bounds_do_not_raise(accessor):
+	''' A polar circle spans every longitude: wrapped probes land inside it and must not read as escapes '''
+	circle = ASTCircle(center=[0, 90], radius=10)
+	getattr(circle, accessor)() if accessor != "bounds" else circle.bounds
+
+
 def test_T9_empty_compound_bounding_circle_raises(c1):
 	''' T9/X24: the finite-disc empty class returns a plausible bogus circle from AST '''
 	with pytest.raises(ValueError):
