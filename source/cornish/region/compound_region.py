@@ -11,7 +11,8 @@ from .box import ASTBox
 from .circle import ASTCircle
 from .region import (ASTRegion, _unwrap_region, _require_compatible_frames,
                      _collect_wcs, _AST_COMBINE_FAILED_MSG, _degenerate_disc,
-                     _disc_escape_points, _box_escape_points, _verify_encloses)
+                     _disc_escape_points, _box_escape_points, _verify_encloses,
+                     _sky_box_from_frame_bounds)
 from .polygon import ASTPolygon
 from ..enums import RegionOperation
 from ..exc import CoordinateSystemsCouldNotBeMapped, RegionNotConnected
@@ -501,18 +502,13 @@ class ASTCompoundRegion(ASTRegion):
 		An :class:`ASTBox` aligned with RA, Dec that bounds this region.
 
 		A sky union is boxed by its wrap-aware cover (centre and corner, which
-		describes a box across RA=0 correctly); a union covering every longitude
-		has no such box and raises :class:`ValueError`.
+		describes a box across RA=0 correctly, as for any single region); a union
+		covering every longitude has no such box and raises :class:`ValueError`.
 		'''
 		if not self._isSkyUnion():
 			return super().boundingBox()
 		lower, upper = self._unionCover()
-		if upper[0] - lower[0] >= 2.0 * np.pi:
-			raise ValueError("boundingBox: this union covers every longitude, so no RA/Dec-aligned "
-			                 "box of it differs from the whole sky band; use bounds")
-		centre = bridge.from_frame_units(0.5 * (lower + upper), self.astObject)
-		corner = bridge.from_frame_units(upper, self.astObject)
-		return ASTBox.fromCentreAndCorner(frame=self.frame(), centre=centre, corner=corner)
+		return _sky_box_from_frame_bounds(self, lower, upper)
 
 	@property
 	def uncertainty(self):

@@ -120,14 +120,14 @@ members' bounds (AST's own box for a union can miss a sliver, e.g.
 lower longitude 355, upper 5.1. A union covering every longitude reads lower ==
 upper longitude, as AST's polar-circle bounds do. A negated union, or a union
 with a member whose own bounds do not enclose it, raises the negation message.
-`boundingBox()` of such a union builds the box from centre and corner, which
-describes a box across RA=0 correctly; a union covering every longitude raises
-`ValueError` there.
-
-Known limitation: for every other region, `boundingBox()` builds its box with
-`ASTBox.fromCorners`, which reads corners that straddle RA=0 as the
-complementary box, so `boundingBox()` of a single circle straddling RA=0 does
-not contain it. Use `bounds` there.
+`boundingBox()` of any region on a sky frame (a union included) builds the box
+from centre and corner (`_sky_box_from_frame_bounds`), which describes a box
+across RA=0 correctly; two opposite corners would read it as the complementary
+box. A region covering every longitude (one holding a pole) raises `ValueError`
+there; its `bounds` read lower == upper longitude. Regions on a non-sky frame
+keep the two-corner box. `bounds` of an intersection of near-coincident circles
+can still raise the negation message (AST's box for the lens fails the probes),
+and a circle's AST latitude bound can fall a few arcmin short of its edge.
 
 `ASTBox.toPolygon` on a sky box whose constant-latitude sides bow away from
 the chord edges (e.g. corners `[[8,10],[12,10.01]]`) raises `ValueError`

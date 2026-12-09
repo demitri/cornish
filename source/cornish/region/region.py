@@ -99,6 +99,32 @@ class _BinaryOperation(Enum):
 	SYMMETRIC_DIFFERENCE = "symmetricDifference"
 
 
+def _sky_box_from_frame_bounds(region, lower, upper) -> ASTBox:
+	'''
+	The RA/Dec-aligned box of a sky ``region`` from its frame-unit (radian)
+	bounds, wrap-aware: ``lower`` longitude greater than ``upper`` means the
+	bounds cross 0. The box is built from its centre and one corner, which
+	describes a box across RA=0 correctly (two opposite corners describe the
+	complementary one).
+
+	:raises ValueError: the bounds cover every longitude, so no such box exists
+	'''
+	from cornish import ASTBox # import here to avoid circular import
+	full = 2.0 * np.pi
+	extent = upper[0] - lower[0]
+	if extent < 0.0:
+		extent += full
+	if extent == 0.0 or extent >= full:
+		raise ValueError("boundingBox: this region covers every longitude, so no RA/Dec-aligned "
+		                 "box of it differs from the whole sky band; use bounds")
+	start = lower[0] if lower[0] <= np.pi else lower[0] - full
+	box_lower = np.array([start, lower[1]])
+	box_upper = np.array([start + extent, upper[1]])
+	centre = bridge.from_frame_units(0.5 * (box_lower + box_upper), region.astObject)
+	corner = bridge.from_frame_units(box_upper, region.astObject)
+	return ASTBox.fromCentreAndCorner(frame=region.frame(), centre=centre, corner=corner)
+
+
 def _unwrap_region(obj) -> Ast.Region:
 	'''
 	An operand's pyast region: ``ASTRegion`` -> its ``.astObject``,
@@ -1038,11 +1064,21 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 	def boundingBox(self) -> ASTBox:
 		'''
 		Returns an ASTBox region that bounds this region where the box sides align with RA, dec.
+
+		On a sky frame the box is wrap-aware: a region that straddles RA=0 gets
+		the box that contains it (its :attr:`bounds` read ``lower`` longitude
+		greater than ``upper``), never the complementary box. A region that
+		covers every longitude (one holding a pole) has no such box and raises
+		:class:`ValueError`; its :attr:`bounds` say so.
+
+		:raises ValueError: the region's bounds do not enclose it (see :attr:`bounds`), or it covers every longitude
 		'''
 		from cornish import ASTBox # import here to avoid circular import
-		return ASTBox.fromCorners(frame=self.frame(), corners=self.bounds)
-		#raise NotImplementedError()
-		# use the "bounds" method above to create a bounding box
+		if not bridge.is_sky(self.astObject):
+			return ASTBox.fromCorners(frame=self.frame(), corners=self.bounds)
+		self.bounds # verifies, or raises
+		lower, upper = self.astObject.getregionbounds()
+		return _sky_box_from_frame_bounds(self, np.asarray(lower, dtype=float), np.asarray(upper, dtype=float))
 
 	def boundingCircle(self) -> ASTCircle:
 		'''

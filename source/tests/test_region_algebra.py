@@ -1218,6 +1218,56 @@ def test_T9_union_bounding_box_straddling_ra_zero_contains_the_union(first, seco
 	assert box.pointInRegion([180.0, 0.0]) is False
 
 
+def _single_regions_across_ra_zero():
+	''' one region of every type that can straddle RA=0, each around lon 0.5 and inside lon 358..3 '''
+	frame = ASTICRSFrame()
+	return {
+		"circle": ASTCircle(center=[0.5, 0], radius=2.5),
+		"polygon": ASTPolygon(frame=frame, points=[[358, -3], [358, 3], [3, 3], [3, -3]]),
+		"box": ASTBox.fromCentreAndCorner(frame=frame, centre=[0.5, 0], corner=[3, 3]),
+	}
+
+
+@pytest.mark.parametrize("kind", ["circle", "polygon", "box"])
+def test_T9_single_region_bounding_box_straddling_ra_zero_contains_the_region(kind):
+	'''
+	A single region across RA=0 is boxed by the box that contains it, never the
+	complementary one. Geometry: every region here lies inside lon 358..3
+	and contains (0.5, 0), (359, 1) and (2, -1); (180, 0) and (100, 0)
+	are far outside it.
+	'''
+	region = _single_regions_across_ra_zero()[kind]
+	for inside in ([0.5, 0], [359, 1], [2, -1]):
+		assert region.pointInRegion(inside) is True
+	box = region.boundingBox()
+	for inside in ([0.5, 0], [359, 1], [2, -1]):
+		assert box.pointInRegion(inside) is True
+	for outside in ([180, 0], [100, 0], [270, 0]):
+		assert box.pointInRegion(outside) is False
+	# the box is the wrap-aware sliver, about 5-7 degrees wide, not the 350 degree complement
+	lower, upper = (np.asarray(x, dtype=float) for x in box.bounds)
+	assert (upper[0] - lower[0]) % 360.0 < 10.0
+
+
+def test_T9_single_region_bounding_box_off_ra_zero_is_the_plain_box():
+	''' a region that does not cross RA=0 keeps its plain box: lon 97..103 for a 3 degree circle at (100, 0) '''
+	box = ASTCircle(center=[100, 0], radius=3).boundingBox()
+	assert box.pointInRegion([100, 0]) is True
+	assert box.pointInRegion([0, 0]) is False
+	lower, upper = (np.asarray(x, dtype=float) for x in box.bounds)
+	assert lower[0] == pytest.approx(97.0, abs=0.01)
+	assert upper[0] == pytest.approx(103.0, abs=0.01)
+
+
+def test_T9_single_region_covering_every_longitude_has_no_bounding_box():
+	''' a circle holding the pole spans every longitude: bounds say so, boundingBox is loud (not a zero-width box) '''
+	circle = ASTCircle(center=[10, 89], radius=3)
+	lower, upper = (np.asarray(x, dtype=float) for x in circle.bounds)
+	assert lower[0] == upper[0]
+	with pytest.raises(ValueError, match="every longitude"):
+		circle.boundingBox()
+
+
 def test_T9_union_covering_every_longitude_bounds_but_has_no_bounding_box():
 	''' T9: a polar union spans all longitudes: bounds say so, boundingBox is loud '''
 	union = ASTCircle(center=[0, 89], radius=3) | ASTCircle(center=[3, 89], radius=3)
@@ -1323,12 +1373,13 @@ def test_T9_thin_sky_box_polygon_is_loud_not_the_complement():
 		ASTCircle(center=[10, 10], radius=0.001).toPolygon(npoints=npoints)
 
 
-@pytest.mark.parametrize("accessor", ["bounds", "boundingBox"])
-def test_T9_polar_circle_bounds_do_not_raise(accessor):
+def test_T9_polar_circle_bounds_do_not_raise():
 	''' A polar circle spans every longitude: wrapped probes land inside it and must not read as escapes '''
 	for circle in (ASTCircle(center=[0, 90], radius=10),
 	               ASTCircle(center=[10, 20], radius=179.5)):  # the ring is capped inside this one
-		getattr(circle, accessor)() if accessor != "bounds" else circle.bounds
+		circle.bounds
+		with pytest.raises(ValueError, match="every longitude"): # no RA/Dec box differs from the sky band
+			circle.boundingBox()
 
 
 def test_T9_empty_compound_bounding_circle_raises(c1):
