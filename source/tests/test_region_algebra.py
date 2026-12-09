@@ -238,8 +238,9 @@ def test_delta7_master_conduct_pins():
 	T6: Δ7's premises, pinned so SPEC-06's repair of these two wrappers is
 	NOTICED (and this table updated) rather than silently diverging.
 	'''
-	with pytest.raises(ModuleNotFoundError):
-		importlib.import_module("cornish.mapping.frame.spec_frame")
+	# spec_frame's relative import was repaired on packaging-check-3 (3a31d4d),
+	# so the module now imports; the TimeFrame wrapper is still unrepaired.
+	importlib.import_module("cornish.mapping.frame.spec_frame")
 	from cornish.mapping.frame.time_frame import ASTTimeFrame
 	with pytest.raises(NotImplementedError):
 		ASTTimeFrame(ast_object=Ast.TimeFrame())
