@@ -275,10 +275,15 @@ def _wrapped_longitude_cover(spans) -> Tuple[float, float]:
 	return lower, lower + extent
 
 
+#: sky systems whose coordinates depend on the Equinox attribute (it is inert for the others)
+_EQUINOX_SYSTEMS = ("FK4", "FK4-NO-E", "FK5", "ECLIPTIC")
+
+
 def _frame_signature(region) -> Tuple[str, str]:
-	''' The sky system and equinox of the frame ``region`` lives in '''
+	''' The sky system of the frame ``region`` lives in, with its equinox where the system has one '''
 	frame = region.astObject.getregionframe()
-	return frame.get("System"), frame.get("Equinox")
+	system = frame.get("System")
+	return system, (frame.get("Equinox") if system in _EQUINOX_SYSTEMS else None)
 
 
 def _members_share_frame(region, signature) -> bool:
