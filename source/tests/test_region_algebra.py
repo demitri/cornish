@@ -1226,6 +1226,9 @@ def test_T9_box_polygon_orientation_uses_interior_point():
 	box = ASTBox.fromCorners(frame=CornishFrame(naxes=2), corners=[[-1, -1], [1, 1]])
 	polygon = box.toPolygon(npoints=200)
 	assert polygon.astObject.pointinregion([0, 0]) and not polygon.astObject.pointinregion([5, 5])
+	# a coarse inscribed polygon: the probe must sit inside its chords, not just inside the circle
+	coarse = ASTCircle(center=[0, 0], radius=1).toPolygon(npoints=8)
+	assert coarse.astObject.pointinregion([0, 0]) and not coarse.astObject.pointinregion([0.5, 0.5])
 
 
 @pytest.mark.parametrize("accessor", ["bounds", "boundingBox"])

@@ -1161,13 +1161,15 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 
 	def _strictlyInterior(self, probe) -> Optional[np.ndarray]:
 		'''
-		A point just inside the region near ``probe`` (a SURFACE mesh point, which
+		A point well inside the region near ``probe`` (a SURFACE mesh point, which
 		lies ON the boundary and so cannot orient a polygon whose edges exclude
 		it), or None when none is found.
 
-		Candidates are the neighbours of ``probe`` two corroboration offsets away
-		that agree with their own neighbours one offset away: members with room
-		around them. None leaves the caller on ``probe`` itself.
+		From ``probe`` the search marches inward, doubling the step while the
+		point still agrees with its own neighbours one corroboration offset
+		away, and keeps the deepest point reached: far enough from the boundary
+		to sit inside a coarse polygon's chords, and still inside the region
+		however thin it is. None leaves the caller on ``probe`` itself.
 		'''
 		centre, radius = self.astObject.getregiondisc()
 		if _degenerate_disc(centre, radius):
@@ -1175,20 +1177,28 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		offset = _corroboration_offset(self.astObject, radius)
 		frame = bridge.current_frame_of(self.astObject)
 		probe = np.asarray(probe, dtype=float)
-		if len(probe) == 2:
-			candidates = [np.asarray(frame.offset2(probe, math.pi * quadrant / 4, 2 * offset)[1], dtype=float)
-			              for quadrant in range(8)]
-		else:
-			candidates = []
-			for axis in range(len(probe)):
-				for sign in (-1.0, +1.0):
-					candidate = probe.copy()
-					candidate[axis] += sign * 2 * offset
-					candidates.append(np.asarray(frame.norm(list(candidate)), dtype=float))
-		for candidate in candidates:
-			if _corroborated_member(self.astObject, candidate, offset):
-				return candidate
-		return None
+		directions = (range(8) if len(probe) == 2
+		              else [(axis, sign) for axis in range(len(probe)) for sign in (-1.0, +1.0)])
+
+		def step(direction, distance):
+			if len(probe) == 2:
+				return np.asarray(frame.offset2(probe, math.pi * direction / 4, distance)[1], dtype=float)
+			axis, sign = direction
+			moved = probe.copy()
+			moved[axis] += sign * distance
+			return np.asarray(frame.norm(list(moved)), dtype=float)
+
+		best, best_depth = None, 0.0
+		for direction in directions:
+			depth = 2 * offset
+			while depth <= 2 * radius:
+				candidate = step(direction, depth)
+				if not _corroborated_member(self.astObject, candidate, offset):
+					break
+				if depth > best_depth:
+					best, best_depth = candidate, depth
+				depth *= 2
+		return best
 
 	def overlapType(self, region:Union[ASTRegion, starlink.Ast.Region]) -> OverlapType:
 		'''
