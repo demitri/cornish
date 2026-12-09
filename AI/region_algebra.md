@@ -101,7 +101,19 @@ It raises rather than guessing when:
 
 Known limitations, loud rather than silent: a union of two boxes sharing a
 corner cannot be chained (their arcs do not meet endpoint-to-endpoint), and a
-very thin lens can read as pinched at a given `npoints`.
+very thin lens can read as pinched at a given `npoints`. Also loud, and both
+need spec-frozen behaviour changed (the PI's call):
+
+- A connected crescent reads as pinched at its acute tips, at any `npoints`:
+  `(ASTCircle(center=[10,10], radius=2) - ASTCircle(center=[11,10], radius=2)).toPolygon(400)`
+  raises `RegionNotConnected`.
+- `bounds`/`boundingBox` of a non-negated compound straddling RA=0 raise the
+  frozen negation message, because AST's own box does not enclose the region:
+  `(ASTCircle(center=[0,0], radius=5) | ASTCircle(center=[0.1,0], radius=5)).bounds`.
+
+`ASTBox.toPolygon` on a sky box whose constant-latitude sides bow away from
+the chord edges (e.g. corners `[[8,10],[12,10.01]]`) raises `ValueError`
+rather than returning a polygon that disagrees with the box.
 
 Note `MeshSize` applies **per component**, so an n-leaf union at `npoints=200`
 yields roughly n × 200 boundary points, and setting it on a parent propagates
@@ -117,9 +129,6 @@ deliberately does **not** point users at `toMoc()` for negated geometry.
 
 ## Review state
 
-Silent-skip audit clean. Sonnet 3 rounds (round 1 found a dead safety-net branch
-whose test then exposed a real pooling bug; rounds 2 and 3 dry). Opus 4 rounds,
-each finding something real about the verification post-condition, closing with
-sonnet's independent dry round over the whole chain. Codex was unavailable
-(usage limit) for the whole run and was substituted by sonnet per the
-orchestrator's ruling — a codex reading of this branch is still owed.
+Silent-skip audit clean. Sonnet and Opus rounds closed dry. Codex reviewed
+`f2c38bf..` in four rounds until its usage limit; Sonnet followed. A codex
+reading of the final tip is still owed.

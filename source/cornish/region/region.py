@@ -1105,8 +1105,38 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		polygon = ASTPolygon(frame=self, points=points)
 		if not polygon.astObject.pointinregion(probe):
 			polygon = ASTPolygon(frame=self, points=points[::-1])
+		self._verifyPolygonMatches(polygon, probe)
 		polygon.wcs = self.wcs # single-parent operation (§2.3)
 		return polygon
+
+	def _verifyPolygonMatches(self, polygon, probe) -> None:
+		'''
+		Raise if ``polygon`` still disagrees with this region after the winding was
+		fixed: it must contain the interior ``probe`` and exclude the points far
+		outside the region's bounding disc that are not members of the region.
+
+		A polygon fails this when its great-circle edges cannot follow the
+		region's boundary (e.g. a thin box whose constant-latitude sides bow away
+		from the chords), where no winding reproduces the region. Returning it
+		would be a silently wrong answer.
+
+		:raises ValueError: the polygon does not reproduce the region
+		'''
+		def mismatch(why):
+			return ValueError(
+				f"toPolygon: no polygon through the boundary points reproduces this region "
+				f"({why}); its edges cannot follow the region's boundary (a thin or very wide "
+				f"box on a sky frame is the usual cause).")
+
+		if not polygon.astObject.pointinregion(probe):
+			raise mismatch("it excludes an interior point of the region")
+		centre, radius = self.astObject.getregiondisc()
+		if _degenerate_disc(centre, radius):
+			return
+		exterior, _ = _disc_escape_points(self.astObject, centre, radius)
+		for point in exterior:
+			if not self.astObject.pointinregion(point) and polygon.astObject.pointinregion(point):
+				raise mismatch("it contains a point well outside the region")
 
 	def _interiorProbePoint(self) -> np.ndarray:
 		'''

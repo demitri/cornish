@@ -1235,6 +1235,13 @@ def test_T9_box_polygon_orientation_uses_interior_point():
 	assert coarse.astObject.pointinregion([0, 0]) and not coarse.astObject.pointinregion([0.5, 0.5])
 
 
+def test_T9_thin_sky_box_polygon_is_loud_not_the_complement():
+	''' A thin sky box's chord edges cannot follow its constant-latitude sides: raise, never return a wrong polygon '''
+	box = ASTBox.fromCorners(frame=ASTICRSFrame(), corners=[[8, 10], [12, 10.01]])
+	with pytest.raises(ValueError, match="reproduces this region"):
+		box.toPolygon()
+
+
 @pytest.mark.parametrize("accessor", ["bounds", "boundingBox"])
 def test_T9_polar_circle_bounds_do_not_raise(accessor):
 	''' A polar circle spans every longitude: wrapped probes land inside it and must not read as escapes '''
