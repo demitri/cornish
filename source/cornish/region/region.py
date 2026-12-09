@@ -1133,9 +1133,11 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		centre, radius = self.astObject.getregiondisc()
 		if _degenerate_disc(centre, radius):
 			return
-		exterior, _ = _disc_escape_points(self.astObject, centre, radius)
+		exterior, offset = _disc_escape_points(self.astObject, centre, radius)
 		for point in exterior:
-			if not self.astObject.pointinregion(point) and polygon.astObject.pointinregion(point):
+			# corroborated: AST's spherical-polygon containment has isolated True answers
+			# on small polygons (see _CORROBORATION_FRACTION); one flicker is not a mismatch
+			if not self.astObject.pointinregion(point) and _corroborated_member(polygon.astObject, point, offset):
 				raise mismatch("it contains a point well outside the region")
 
 	def _interiorProbePoint(self) -> np.ndarray:

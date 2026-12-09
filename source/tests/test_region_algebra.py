@@ -1240,6 +1240,8 @@ def test_T9_thin_sky_box_polygon_is_loud_not_the_complement():
 	box = ASTBox.fromCorners(frame=ASTICRSFrame(), corners=[[8, 10], [12, 10.01]])
 	with pytest.raises(ValueError, match="reproduces this region"):
 		box.toPolygon()
+	for npoints in (100, 150, 200):   # a tiny circle's polygon must not trip the check on AST's isolated-True flicker
+		ASTCircle(center=[10, 10], radius=0.001).toPolygon(npoints=npoints)
 
 
 @pytest.mark.parametrize("accessor", ["bounds", "boundingBox"])
