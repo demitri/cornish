@@ -1147,12 +1147,59 @@ def test_T9_polar_component_has_no_spurious_seams():
 	(lambda a, b, far: a | far, "disjoint union"),
 	(lambda a, b, far: a - ASTCircle(center=[10.2, 20], radius=0.3), "difference leaving a hole"),
 	(lambda a, b, far: a ^ b, "symmetric difference (pinched lunes)"),
-	(lambda a, b, far: a | ASTCircle(center=[12.001, 20], radius=1.0), "near-tangent disjoint pair"),
+	(lambda a, b, far: a | ASTCircle(center=[12.2, 20], radius=1.0), "near-tangent disjoint pair"),
 ], ids=["disjoint", "hole", "symmetric-difference", "near-tangent"])
 def test_T9_unrepresentable_boundaries_raise(c1, c2, far, build, description):
 	''' T9: a polygon cannot represent these, and none is silently invented '''
 	with pytest.raises(RegionNotConnected):
 		build(c1, c2, far).toPolygon(npoints=200)
+
+
+def test_T9_barely_overlapping_circles_polygonize_through_their_notches(c1):
+	''' T9: circles overlapping by ~0.1 deg at dec 20 are connected; their union's acute notches are not pinches '''
+	union = c1 | ASTCircle(center=[12.001, 20], radius=1.0)
+	polygon = union.toPolygon(npoints=400)
+	assert polygon.pointInRegion([10, 20]) is True
+	assert polygon.pointInRegion([12.001, 20]) is True
+	assert polygon.pointInRegion([11, 20]) is True       # the waist
+	assert polygon.pointInRegion([11, 21.5]) is False    # above the notch
+
+
+@pytest.mark.parametrize("npoints", [100, 400, 1000])
+def test_T9_crescent_polygonizes_through_its_acute_tips(npoints):
+	''' T9: the tips of a connected crescent are cusps, not pinches: the polygon is the crescent '''
+	crescent = ASTCircle(center=[10, 10], radius=2) - ASTCircle(center=[11, 10], radius=2)
+	polygon = crescent.toPolygon(npoints=npoints)
+	assert polygon.pointInRegion([8.5, 10]) is True      # in the crescent
+	assert polygon.pointInRegion([11, 10]) is False      # in the removed circle
+	assert polygon.pointInRegion([14, 10]) is False      # outside both
+
+
+def test_T9_huge_sky_box_polygon_is_loud():
+	''' A sky box far wider than a hemisphere has chord edges that cannot follow its sides: ValueError '''
+	box = ASTBox.fromCorners(frame=ASTICRSFrame(), corners=[[0, -80], [200, 80]])
+	with pytest.raises(ValueError, match="reproduces this region"):
+		box.toPolygon()
+
+
+@pytest.mark.parametrize("first,second,expected_lon", [
+	([0, 0], [0.1, 0], (355.0, 5.1)),
+	([359, 0], [1, 0], (354.0, 6.0)),
+], ids=["on-the-meridian", "either-side"])
+def test_T9_union_bounds_straddling_ra_zero(first, second, expected_lon):
+	''' T9: a non-negated union across RA=0 gets wrap-aware bounds (AST's own box for it does not enclose it) '''
+	union = ASTCircle(center=first, radius=5) | ASTCircle(center=second, radius=5)
+	lower, upper = (np.asarray(x, dtype=float) for x in union.bounds)
+	assert lower[0] == pytest.approx(expected_lon[0], abs=0.01)
+	assert upper[0] == pytest.approx(expected_lon[1], abs=0.01)
+	assert lower[1] == pytest.approx(-5.0, abs=0.01)
+	assert upper[1] == pytest.approx(5.0, abs=0.01)
+
+
+def test_T9_union_bounds_still_refuse_a_negated_member():
+	''' T9: the wrap-aware path is for unions of members; a negated operand's bounds stay loud '''
+	with pytest.raises(ValueError):
+		(ASTCircle(center=[0, 0], radius=5) | ~ASTCircle(center=[0.1, 0], radius=5)).bounds
 
 
 def test_T9_coarse_sampling_raises_rather_than_cutting(c1, c2):
