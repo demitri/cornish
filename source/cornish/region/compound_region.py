@@ -202,6 +202,10 @@ def _min_separation(point: np.ndarray, points: np.ndarray, is_sky: bool) -> floa
 	return float(np.min(np.hypot(points[:, 0] - point[0], points[:, 1] - point[1])))
 
 
+#: rows of the pairwise-distance matrix held at once by :func:`_has_repeated_vertex`
+_REPEAT_BLOCK_ROWS = 512
+
+
 def _has_repeated_vertex(loop: np.ndarray, is_sky: bool) -> bool:
 	'''
 	True when a chained loop revisits a vertex — two loops pinched at crossing
@@ -218,26 +222,30 @@ def _has_repeated_vertex(loop: np.ndarray, is_sky: bool) -> bool:
 	tolerances = np.concatenate([medians, medians[-1:]]) # one per vertex
 	count = len(loop)
 
-	# pairwise separations, vectorized: a python double loop over a 400-point
-	# mesh is thousands of AST-free but still needless calls
-	if is_sky:
-		lon, lat = loop[:, 0], loop[:, 1]
-		sin_half_lat = np.sin(0.5 * (lat[:, None] - lat[None, :]))
-		sin_half_lon = np.sin(0.5 * (lon[:, None] - lon[None, :]))
-		haversine = sin_half_lat ** 2 + np.cos(lat)[:, None] * np.cos(lat)[None, :] * sin_half_lon ** 2
-		distances = 2.0 * np.arcsin(np.sqrt(np.clip(haversine, 0.0, 1.0)))
-	else:
-		distances = np.hypot(loop[:, 0][:, None] - loop[:, 0][None, :],
-		                     loop[:, 1][:, None] - loop[:, 1][None, :])
-
-	pair_tolerance = np.minimum(tolerances[:, None], tolerances[None, :])
-	coincident = distances <= pair_tolerance
-	# consecutive vertices are legitimately close, and the loop's own closure
-	# (first vertex against last) is expected: mask the three bands out
-	rows, columns = np.indices(distances.shape)
-	coincident &= (columns - rows) >= 2
-	coincident[0, count - 1] = False
-	return bool(coincident.any())
+	# pairwise separations, vectorized in blocks of rows: the full count x count
+	# matrices are quadratic in memory (13,000 vertices is 1.3 GiB each)
+	columns = np.arange(count)
+	for start in range(0, count, _REPEAT_BLOCK_ROWS):
+		rows = np.arange(start, min(start + _REPEAT_BLOCK_ROWS, count))
+		if is_sky:
+			lon, lat = loop[:, 0], loop[:, 1]
+			sin_half_lat = np.sin(0.5 * (lat[rows, None] - lat[None, :]))
+			sin_half_lon = np.sin(0.5 * (lon[rows, None] - lon[None, :]))
+			haversine = sin_half_lat ** 2 + np.cos(lat[rows])[:, None] * np.cos(lat)[None, :] * sin_half_lon ** 2
+			distances = 2.0 * np.arcsin(np.sqrt(np.clip(haversine, 0.0, 1.0)))
+		else:
+			distances = np.hypot(loop[rows, 0][:, None] - loop[:, 0][None, :],
+			                     loop[rows, 1][:, None] - loop[:, 1][None, :])
+		pair_tolerance = np.minimum(tolerances[rows, None], tolerances[None, :])
+		coincident = distances <= pair_tolerance
+		# consecutive vertices are legitimately close, and the loop's own closure
+		# (first vertex against last) is expected: mask the three bands out
+		coincident &= (columns[None, :] - rows[:, None]) >= 2
+		if start == 0:
+			coincident[0, count - 1] = False
+		if coincident.any():
+			return True
+	return False
 
 
 def _symmetric_difference_ast(first: Ast.Region, second: Ast.Region) -> Ast.CmpRegion:

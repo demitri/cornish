@@ -1131,7 +1131,8 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 				"disjoint regions, or a region differenced with itself) or its mesh could "
 				"not be generated.") from e
 		if self.astObject.pointinregion(probe):
-			return probe
+			interior = self._strictlyInterior(probe)
+			return probe if interior is None else interior
 
 		# The mesh point is not a member. Two things produce that, and they must
 		# not be conflated:
@@ -1157,6 +1158,37 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 			"This region is degenerate: the interior point AST generated for it does not "
 			"test as a member of the region, and no member could be found outside its "
 			"bounding disc either.")
+
+	def _strictlyInterior(self, probe) -> Optional[np.ndarray]:
+		'''
+		A point just inside the region near ``probe`` (a SURFACE mesh point, which
+		lies ON the boundary and so cannot orient a polygon whose edges exclude
+		it), or None when none is found.
+
+		Candidates are the neighbours of ``probe`` two corroboration offsets away
+		that agree with their own neighbours one offset away: members with room
+		around them. None leaves the caller on ``probe`` itself.
+		'''
+		centre, radius = self.astObject.getregiondisc()
+		if _degenerate_disc(centre, radius):
+			return None
+		offset = _corroboration_offset(self.astObject, radius)
+		frame = bridge.current_frame_of(self.astObject)
+		probe = np.asarray(probe, dtype=float)
+		if len(probe) == 2:
+			candidates = [np.asarray(frame.offset2(probe, math.pi * quadrant / 4, 2 * offset)[1], dtype=float)
+			              for quadrant in range(8)]
+		else:
+			candidates = []
+			for axis in range(len(probe)):
+				for sign in (-1.0, +1.0):
+					candidate = probe.copy()
+					candidate[axis] += sign * 2 * offset
+					candidates.append(np.asarray(frame.norm(list(candidate)), dtype=float))
+		for candidate in candidates:
+			if _corroborated_member(self.astObject, candidate, offset):
+				return candidate
+		return None
 
 	def overlapType(self, region:Union[ASTRegion, starlink.Ast.Region]) -> OverlapType:
 		'''

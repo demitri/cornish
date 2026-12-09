@@ -1221,6 +1221,13 @@ def test_T9_negated_leaf_bounds_raise(c1, accessor):
 		getattr(negated, accessor)() if accessor != "bounds" else negated.bounds
 
 
+def test_T9_box_polygon_orientation_uses_interior_point():
+	''' A basic-frame box polygonizes to the box (its boundary mesh point cannot orient it), not its complement '''
+	box = ASTBox.fromCorners(frame=CornishFrame(naxes=2), corners=[[-1, -1], [1, 1]])
+	polygon = box.toPolygon(npoints=200)
+	assert polygon.astObject.pointinregion([0, 0]) and not polygon.astObject.pointinregion([5, 5])
+
+
 @pytest.mark.parametrize("accessor", ["bounds", "boundingBox"])
 def test_T9_polar_circle_bounds_do_not_raise(accessor):
 	''' A polar circle spans every longitude: wrapped probes land inside it and must not read as escapes '''
