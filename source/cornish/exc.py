@@ -55,6 +55,10 @@ class RegionNotConnected(CornishError):
 	''' Raised when an operation requires a simply-connected region but the region has multiple patches. '''
 	pass
 
+class UncertaintyUnknown(CornishError):
+	''' Raised when an operation must rebuild a region but its uncertainty cannot be read back from AST, so rebuilding would silently drop it. '''
+	pass
+
 class STCSDifferenceWarning(UserWarning):
 	'''
 	Emitted when STC-S input contains a ``Difference`` element.

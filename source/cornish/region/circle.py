@@ -19,6 +19,7 @@ from .polygon import ASTPolygon
 from ..mapping.frame import ASTFrame
 from ..mapping.frame.sky_frame import ASTICRSFrame
 from .. import _pyast_bridge as bridge
+from ..exc import UncertaintyUnknown
 from .._registry import register_region
 
 __all__ = ["ASTCircle"]
@@ -67,6 +68,7 @@ class ASTCircle(ASTRegion):
 			if isinstance(ast_object, Ast.Circle):
 				# an externally-created circle: its uncertainty (if any) is unknown here
 				super().__init__(ast_object=ast_object)
+				self._uncertainty_unreadable = True
 				return
 			else:
 				raise TypeError("The 'ast_object' provided was not of type starlink.Ast.Circle.")
@@ -138,6 +140,11 @@ class ASTCircle(ASTRegion):
 		``self._uncertainty`` is faithful for all three states, because the
 		DEFAULT_UNCERTAINTY sentinel passes through by identity.
 		'''
+		if getattr(self, "_uncertainty_unreadable", False):
+			raise UncertaintyUnknown(
+				"This circle wraps an AST region whose uncertainty cornish cannot read, so "
+				"rebuilding it with a new radius would silently drop that uncertainty. Build "
+				"the circle with ASTCircle(center=..., radius=..., uncertainty=...) instead.")
 		new = ASTCircle(frame=self.frame(), center=self.centre, radius=new_radius,
 		                uncertainty=self._uncertainty)
 		new.wcs = self.wcs # single-parent operation preserves provenance (§2.3)

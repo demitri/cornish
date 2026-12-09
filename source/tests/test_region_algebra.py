@@ -914,6 +914,10 @@ def test_T12_scaledBy(c1):
 	''' T12: scaling contracts '''
 	assert c1.scaledBy(2).radius.to_value(u.deg) == pytest.approx(2.0)
 	assert (~c1).scaledBy(1).isNegated and (~c1).dilatedBy(0).isNegated # negation survives a rebuild
+	wrapped = ASTCircle(ast_object=c1.astObject)   # uncertainty unreadable: rebuilding would drop it
+	for rebuild in (lambda: wrapped.scaledBy(2), lambda: wrapped.dilatedBy(1)):
+		with pytest.raises(cornish.exc.UncertaintyUnknown):
+			rebuild()
 	with pytest.raises(TypeError):
 		c1.scaledBy(True)
 	with pytest.raises(TypeError):
