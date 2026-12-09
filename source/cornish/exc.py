@@ -13,7 +13,7 @@ more specific :class:`CornishError` subclass.
 __all__ = ['CornishError', 'FrameNotFoundException', 'NotA2DRegion', 'NotASkyRegion',
            'CoordinateSystemsCouldNotBeMapped', 'NoWCSFound', 'IncompleteHeader',
            'UnsupportedASTClass', 'SerializationNotPossible', 'RegionNotConnected',
-           'STCSDifferenceWarning']
+           'UncertaintyUnknown', 'STCSDifferenceWarning']
 
 class CornishError(Exception):
 	''' Root of the cornish exception hierarchy. '''
