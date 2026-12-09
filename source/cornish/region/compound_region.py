@@ -11,7 +11,7 @@ from .box import ASTBox
 from .circle import ASTCircle
 from .region import (ASTRegion, _unwrap_region, _require_compatible_frames,
                      _collect_wcs, _AST_COMBINE_FAILED_MSG, _degenerate_disc,
-                     _disc_escape_points)
+                     _disc_escape_points, _box_escape_points, _verify_encloses)
 from .polygon import ASTPolygon
 from ..enums import RegionOperation
 from ..exc import CoordinateSystemsCouldNotBeMapped, RegionNotConnected
@@ -214,6 +214,12 @@ def _has_repeated_vertex(loop: np.ndarray, is_sky: bool) -> bool:
 
 	Coincidence is judged per vertex against its own local spacing, not a global
 	scalar, for the same reason the seam test is local.
+
+	Vertices fewer than ``_LOCAL_MEDIAN_WINDOW`` steps apart along the loop are
+	never a revisit: the two sides of an acute tip (a connected crescent's
+	cusp) lie within one spacing of each other, but a pinch joins two lobes
+	that each hold more vertices than that — a lobe smaller than the window
+	has no local scale to be judged on.
 	'''
 	gaps = _separations(loop, is_sky)
 	if len(gaps) == 0:
@@ -238,14 +244,53 @@ def _has_repeated_vertex(loop: np.ndarray, is_sky: bool) -> bool:
 			                     loop[rows, 1][:, None] - loop[:, 1][None, :])
 		pair_tolerance = np.minimum(tolerances[rows, None], tolerances[None, :])
 		coincident = distances <= pair_tolerance
-		# consecutive vertices are legitimately close, and the loop's own closure
-		# (first vertex against last) is expected: mask the three bands out
-		coincident &= (columns[None, :] - rows[:, None]) >= 2
-		if start == 0:
-			coincident[0, count - 1] = False
+		# vertices a few steps apart along the loop (cyclically, so the loop's own
+		# closure is covered) are one stretch of boundary, not a revisit
+		steps = columns[None, :] - rows[:, None]
+		coincident &= (steps >= _LOCAL_MEDIAN_WINDOW) & (steps <= count - _LOCAL_MEDIAN_WINDOW)
 		if coincident.any():
 			return True
 	return False
+
+
+def _wrapped_longitude_cover(spans) -> Tuple[float, float]:
+	'''
+	The shortest longitude interval (radians, ``lower < upper``, ``lower`` in
+	``(-pi, pi]``) covering every ``(lower, upper)`` span, where each span runs
+	eastward from its lower to its upper longitude and may straddle 0.
+	'''
+	full = 2.0 * np.pi
+	if any(upper - lower >= full for lower, upper in spans):
+		return 0.0, full
+	arcs = [(lower % full, upper - lower) for lower, upper in spans]
+	best = None
+	for start, _ in arcs:
+		extent = max(((other - start) % full) + length for other, length in arcs)
+		if best is None or extent < best[1]:
+			best = (start, extent)
+	start, extent = best
+	if extent >= full:
+		return 0.0, full
+	lower = start if start <= np.pi else start - full
+	return lower, lower + extent
+
+
+def _union_frame_bounds(region) -> Tuple[np.ndarray, np.ndarray]:
+	'''
+	Frame-unit (lower, upper) bounds of ``region`` for the wrap-aware union path:
+	a non-negated union is the cover of its members' bounds, any other region
+	contributes its own verified bounds (which raise when AST's are unusable).
+	'''
+	if (isinstance(region, ASTCompoundRegion) and not region.isNegated
+	        and region.operation == RegionOperation.OR):
+		members = [_union_frame_bounds(member) for member in region.components]
+		lat_lower = min(lower[1] for lower, _ in members)
+		lat_upper = max(upper[1] for _, upper in members)
+		lon_lower, lon_upper = _wrapped_longitude_cover([(lower[0], upper[0]) for lower, upper in members])
+		return np.array([lon_lower, lat_lower]), np.array([lon_upper, lat_upper])
+	region.bounds # verifies, or raises
+	lower, upper = region.astObject.getregionbounds()
+	return np.asarray(lower, dtype=float), np.asarray(upper, dtype=float)
 
 
 def _symmetric_difference_ast(first: Ast.Region, second: Ast.Region) -> Ast.CmpRegion:
@@ -393,6 +438,31 @@ class ASTCompoundRegion(ASTRegion):
 		2026-09-03 — SPEC-03A §2.7 predicted OR here and was corrected).
 		'''
 		return RegionOperation(int(bridge.dump_value(self.astObject, "Operator")))
+
+	@property
+	def bounds(self) -> Tuple:
+		'''
+		Lower and upper coordinate points that bound this region, verified (see
+		:attr:`ASTRegion.bounds`).
+
+		AST's own bounds for a non-negated union straddling longitude 0 do not
+		enclose it. For such a union on a sky frame the bounds are computed from
+		the members' bounds instead, wrap-aware (``lower`` longitude greater than
+		``upper`` when the box crosses 0), and verified the same way.
+
+		:raises ValueError: the bounds do not enclose the region (a negated
+			region, or a member whose own bounds do not)
+		'''
+		try:
+			return super().bounds
+		except ValueError:
+			if self.isNegated or self.operation != RegionOperation.OR or not bridge.is_sky(self.astObject):
+				raise
+		lower, upper = _union_frame_bounds(self)
+		probe_points, offset = _box_escape_points(self.astObject, lower, upper)
+		_verify_encloses(self.astObject, probe_points, offset, "bounds")
+		return (bridge.from_frame_units(lower, self.astObject),
+		        bridge.from_frame_units(upper, self.astObject))
 
 	@property
 	def uncertainty(self):
