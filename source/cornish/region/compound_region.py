@@ -439,30 +439,56 @@ class ASTCompoundRegion(ASTRegion):
 		'''
 		return RegionOperation(int(bridge.dump_value(self.astObject, "Operator")))
 
+	def _isSkyUnion(self) -> bool:
+		''' True for a non-negated union on a sky frame: the case whose bounds are the cover of its members' '''
+		return (not self.isNegated and self.operation == RegionOperation.OR
+		        and bridge.is_sky(self.astObject))
+
+	def _unionCover(self) -> Tuple[np.ndarray, np.ndarray]:
+		''' Verified frame-unit bounds of a sky union, from its members' bounds (longitude wrap-aware). '''
+		lower, upper = _union_frame_bounds(self)
+		probe_points, offset = _box_escape_points(self.astObject, lower, upper)
+		_verify_encloses(self.astObject, probe_points, offset, "bounds")
+		return lower, upper
+
 	@property
 	def bounds(self) -> Tuple:
 		'''
 		Lower and upper coordinate points that bound this region, verified (see
 		:attr:`ASTRegion.bounds`).
 
-		AST's own bounds for a non-negated union straddling longitude 0 do not
-		enclose it. For such a union on a sky frame the bounds are computed from
-		the members' bounds instead, wrap-aware (``lower`` longitude greater than
-		``upper`` when the box crosses 0), and verified the same way.
+		For a non-negated union on a sky frame the bounds are the cover of the
+		members' bounds, wrap-aware: ``lower`` longitude is greater than
+		``upper`` when the box crosses 0, and equal to it when the union covers
+		every longitude. (AST's own box for a union can miss part of it, so it is
+		not used.) The cover is verified like any other bound.
 
 		:raises ValueError: the bounds do not enclose the region (a negated
 			region, or a member whose own bounds do not)
 		'''
-		try:
+		if not self._isSkyUnion():
 			return super().bounds
-		except ValueError:
-			if self.isNegated or self.operation != RegionOperation.OR or not bridge.is_sky(self.astObject):
-				raise
-		lower, upper = _union_frame_bounds(self)
-		probe_points, offset = _box_escape_points(self.astObject, lower, upper)
-		_verify_encloses(self.astObject, probe_points, offset, "bounds")
+		lower, upper = self._unionCover()
 		return (bridge.from_frame_units(lower, self.astObject),
 		        bridge.from_frame_units(upper, self.astObject))
+
+	def boundingBox(self) -> ASTBox:
+		'''
+		An :class:`ASTBox` aligned with RA, Dec that bounds this region.
+
+		A sky union is boxed by its wrap-aware cover (centre and corner, which
+		describes a box across RA=0 correctly); a union covering every longitude
+		has no such box and raises :class:`ValueError`.
+		'''
+		if not self._isSkyUnion():
+			return super().boundingBox()
+		lower, upper = self._unionCover()
+		if upper[0] - lower[0] >= 2.0 * np.pi:
+			raise ValueError("boundingBox: this union covers every longitude, so no RA/Dec-aligned "
+			                 "box of it differs from the whole sky band; use bounds")
+		centre = bridge.from_frame_units(0.5 * (lower + upper), self.astObject)
+		corner = bridge.from_frame_units(upper, self.astObject)
+		return ASTBox.fromCentreAndCorner(frame=self.frame(), centre=centre, corner=corner)
 
 	@property
 	def uncertainty(self):
