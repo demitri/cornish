@@ -1654,3 +1654,18 @@ def test_audit_verification_refuses_an_empty_sample(c1, c2, monkeypatch):
 	assert "0 exterior" in message
 	interior_count = int(message.split("(")[1].split(" ")[0])
 	assert interior_count > 0
+
+
+def test_T9_union_bounds_keep_ast_latitude_edge_and_the_parent_frame(c1, c2):
+	''' T9: the member cover never shrinks AST's union box (circle bounds underestimate the north edge), and a union mapped to another frame is bounded in that frame '''
+	big = ASTCircle(center=[10, 20], radius=5) | ASTCircle(center=[11, 20], radius=5)
+	lower, upper = (np.asarray(x, dtype=float) for x in big.bounds)
+	assert upper[1] >= 25.0 - 1e-6
+	assert big.pointInRegion([10, 24.999]) and 10 <= upper[0] and lower[1] <= 15.0
+
+	galactic = ASTSkyFrame(system="GALACTIC")
+	mapped = (c1 | c2).regionWithMapping(map=c1.frame().astObject.convert(galactic.astObject), frame=galactic)
+	lower, upper = (np.asarray(x, dtype=float) for x in mapped.bounds)
+	for centre in ([10, 20], [11, 20]):
+		gal = SkyCoord(centre[0], centre[1], unit="deg", frame="icrs").galactic
+		assert lower[0] <= gal.l.deg <= upper[0] and lower[1] <= gal.b.deg <= upper[1]
