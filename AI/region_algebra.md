@@ -110,8 +110,8 @@ Known limitations, loud rather than silent: a union of two boxes sharing a
 corner cannot be chained (their arcs do not meet endpoint-to-endpoint), and a
 very thin lens can read as pinched at a given `npoints`. A pinch whose smaller
 lobe holds fewer than 11 loop vertices is not flagged as a revisit (a loop of
-fewer than 22 vertices never is); only the polygon-versus-region post-condition
-catches such a polygon.
+fewer than 22 vertices never is); nothing but the polygon-versus-region
+post-condition (untested for this case) guards such a polygon.
 
 `bounds` of a non-negated union on a sky frame is the wrap-aware cover of its
 members' bounds (AST's own box for a union can miss a sliver, e.g.
