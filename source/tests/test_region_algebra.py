@@ -1259,6 +1259,15 @@ def test_T9_single_region_bounding_box_off_ra_zero_is_the_plain_box():
 	assert upper[0] == pytest.approx(103.0, abs=0.01)
 
 
+@pytest.mark.parametrize("corners", [[[10, 0], [10, 5]], [[10, -1], [10, 5]]])
+def test_T9_zero_width_meridian_box_keeps_its_bounding_box(corners):
+	''' a box of zero longitude width away from the poles is not "every longitude": its box is itself '''
+	box = ASTBox.fromCorners(frame=ASTICRSFrame(), corners=corners).boundingBox()
+	lower, upper = (np.asarray(x, dtype=float) for x in box.bounds)
+	assert lower[0] == pytest.approx(10.0) and upper[0] == pytest.approx(10.0)
+	assert lower[1] == pytest.approx(corners[0][1]) and upper[1] == pytest.approx(5.0)
+
+
 def test_T9_single_region_covering_every_longitude_has_no_bounding_box():
 	''' a circle holding the pole spans every longitude: bounds say so, boundingBox is loud (not a zero-width box) '''
 	circle = ASTCircle(center=[10, 89], radius=3)

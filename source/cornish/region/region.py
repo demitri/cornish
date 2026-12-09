@@ -107,14 +107,18 @@ def _sky_box_from_frame_bounds(region, lower, upper) -> ASTBox:
 	describes a box across RA=0 correctly (two opposite corners describe the
 	complementary one).
 
-	:raises ValueError: the bounds cover every longitude, so no such box exists
+	:raises ValueError: the bounds cover every longitude (a longitude range of zero
+		together with a pole in the latitude range), so no such box exists
 	'''
 	from cornish import ASTBox # import here to avoid circular import
 	full = 2.0 * np.pi
 	extent = upper[0] - lower[0]
 	if extent < 0.0:
 		extent += full
-	if extent == 0.0 or extent >= full:
+	# AST reads a region holding a pole as equal longitudes; equal longitudes
+	# away from the poles are a zero-width region (a meridian), which has a box
+	holds_pole = lower[1] <= -0.5 * np.pi or upper[1] >= 0.5 * np.pi
+	if extent >= full or (extent == 0.0 and holds_pole):
 		raise ValueError("boundingBox: this region covers every longitude, so no RA/Dec-aligned "
 		                 "box of it differs from the whole sky band; use bounds")
 	start = lower[0] if lower[0] <= np.pi else lower[0] - full
