@@ -113,22 +113,21 @@ lobe holds fewer than 11 loop vertices is not flagged as a revisit (a loop of
 fewer than 22 vertices never is); only the polygon-versus-region post-condition
 catches such a polygon.
 
-`bounds` of a non-negated union on a sky frame computes the bounds from its
-members' bounds, wrap-aware, when AST's own box for the union does not enclose
-it (a union straddling RA=0, e.g.
-`ASTCircle(center=[0,0], radius=5) | ASTCircle(center=[0.1,0], radius=5)`:
-lower longitude 355, upper 5.1; a cover of all longitudes reads lower == upper
-longitude, as AST's own polar-circle bounds do). The result is verified like any other bound;
-AST's box that passes verification is returned as is, even if it misses a
-sliver (e.g. `ASTCircle([355,0],3) | ASTCircle([5,60],3)`: its box spans
-longitude 0.07 to 359.99 although the region reaches 0.03 and 359.95 at
-latitude 60). A negated union, or a union with a member whose own bounds do not enclose it,
-raises the negation message.
+`bounds` of a non-negated union on a sky frame is the wrap-aware cover of its
+members' bounds (AST's own box for a union can miss a sliver, e.g.
+`ASTCircle([355,0],3) | ASTCircle([5,60],3)`), verified like any other bound:
+`ASTCircle(center=[0,0], radius=5) | ASTCircle(center=[0.1,0], radius=5)` gives
+lower longitude 355, upper 5.1. A union covering every longitude reads lower ==
+upper longitude, as AST's polar-circle bounds do. A negated union, or a union
+with a member whose own bounds do not enclose it, raises the negation message.
+`boundingBox()` of such a union builds the box from centre and corner, which
+describes a box across RA=0 correctly; a union covering every longitude raises
+`ValueError` there.
 
-Known limitation: `boundingBox()` builds its box with `ASTBox.fromCorners`,
-which reads corners that straddle RA=0 as the complementary box, so
-`boundingBox()` of any region straddling RA=0 (a single circle included) does
-not contain the region. Use `bounds` there.
+Known limitation: for every other region, `boundingBox()` builds its box with
+`ASTBox.fromCorners`, which reads corners that straddle RA=0 as the
+complementary box, so `boundingBox()` of a single circle straddling RA=0 does
+not contain it. Use `bounds` there.
 
 `ASTBox.toPolygon` on a sky box whose constant-latitude sides bow away from
 the chord edges (e.g. corners `[[8,10],[12,10.01]]`) raises `ValueError`

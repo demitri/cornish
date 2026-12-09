@@ -1196,6 +1196,38 @@ def test_T9_union_bounds_straddling_ra_zero(first, second, expected_lon):
 	assert upper[1] == pytest.approx(5.0, abs=0.01)
 
 
+def test_T9_union_bounds_cover_a_sliver_that_asts_own_box_misses():
+	''' T9: AST's box for this union passes the escape probes yet leaves out [0.03, 60] and [359.95, 60] '''
+	union = ASTCircle(center=[355, 0], radius=3) | ASTCircle(center=[5, 60], radius=3)
+	assert union.pointInRegion([0.03, 60]) and union.pointInRegion([359.95, 60])
+	lower, upper = (np.asarray(x, dtype=float) for x in union.bounds)
+	assert lower[0] == pytest.approx(352.0, abs=0.01)
+	assert upper[0] > 7.0 and upper[0] < 20.0       # reaches the lat-60 circle's east edge, wrapping through 0
+	assert lower[1] == pytest.approx(-3.0, abs=0.01)
+	assert upper[1] == pytest.approx(63.0, abs=0.01)
+
+
+@pytest.mark.parametrize("first,second", [([0, 0], [0.1, 0]), ([359, 0], [1, 0]),
+                                          ([355, 0], [5, 60])])
+def test_T9_union_bounding_box_straddling_ra_zero_contains_the_union(first, second):
+	''' T9: boundingBox of a union across RA=0 is the wrap-aware box, never the complementary one '''
+	union = ASTCircle(center=first, radius=3) | ASTCircle(center=second, radius=3)
+	box = union.boundingBox()
+	for centre in (first, second):
+		assert box.pointInRegion(centre) is True
+	assert box.pointInRegion([180.0, 0.0]) is False
+
+
+def test_T9_union_covering_every_longitude_bounds_but_has_no_bounding_box():
+	''' T9: a polar union spans all longitudes: bounds say so, boundingBox is loud '''
+	union = ASTCircle(center=[0, 89], radius=3) | ASTCircle(center=[3, 89], radius=3)
+	lower, upper = (np.asarray(x, dtype=float) for x in union.bounds)
+	assert lower[0] == upper[0]
+	assert upper[1] == pytest.approx(90.0, abs=0.01)
+	with pytest.raises(ValueError, match="every longitude"):
+		union.boundingBox()
+
+
 def test_T9_union_bounds_still_refuse_a_negated_member():
 	''' T9: the wrap-aware path is for unions of members; a negated operand's bounds stay loud '''
 	with pytest.raises(ValueError):
