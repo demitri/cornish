@@ -112,18 +112,24 @@ def _sky_box_from_frame_bounds(region, lower, upper) -> ASTBox:
 	'''
 	from cornish import ASTBox # import here to avoid circular import
 	full = 2.0 * np.pi
-	extent = upper[0] - lower[0]
+	# the frame's own axes: a sky frame may carry latitude first
+	sky = region.astObject.getregionframe()
+	lon = sky.LonAxis - 1
+	lat = sky.LatAxis - 1
+	extent = upper[lon] - lower[lon]
 	if extent < 0.0:
 		extent += full
 	# AST reads a region holding a pole as equal longitudes; equal longitudes
 	# away from the poles are a zero-width region (a meridian), which has a box
-	holds_pole = lower[1] <= -0.5 * np.pi or upper[1] >= 0.5 * np.pi
+	holds_pole = lower[lat] <= -0.5 * np.pi or upper[lat] >= 0.5 * np.pi
 	if extent >= full or (extent == 0.0 and holds_pole):
 		raise ValueError("boundingBox: this region covers every longitude, so no RA/Dec-aligned "
 		                 "box of it differs from the whole sky band; use bounds")
-	start = lower[0] if lower[0] <= np.pi else lower[0] - full
-	box_lower = np.array([start, lower[1]])
-	box_upper = np.array([start + extent, upper[1]])
+	start = lower[lon] if lower[lon] <= np.pi else lower[lon] - full
+	box_lower = np.array(lower, dtype=float)
+	box_upper = np.array(upper, dtype=float)
+	box_lower[lon] = start
+	box_upper[lon] = start + extent
 	centre = bridge.from_frame_units(0.5 * (box_lower + box_upper), region.astObject)
 	corner = bridge.from_frame_units(box_upper, region.astObject)
 	return ASTBox.fromCentreAndCorner(frame=region.frame(), centre=centre, corner=corner)

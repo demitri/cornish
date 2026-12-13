@@ -1268,6 +1268,18 @@ def test_T9_zero_width_meridian_box_keeps_its_bounding_box(corners):
 	assert lower[1] == pytest.approx(corners[0][1]) and upper[1] == pytest.approx(5.0)
 
 
+def test_T9_bounding_box_of_a_latitude_first_sky_frame_uses_the_frames_axes():
+	''' latitude on axis 1 and longitude on axis 2: lon 100..105 is no "every longitude" region, and its box holds it '''
+	frame = Ast.SkyFrame()
+	frame.permaxes([2, 1])
+	region = ASTBox.fromCorners(frame=frame, corners=[[0, 100], [0, 105]])
+	box = region.boundingBox()
+	for inside in ([0, 102], [0, 100.5]):
+		assert box.pointInRegion(inside) is True
+	for outside in ([0, 200], [0, 50]):
+		assert box.pointInRegion(outside) is False
+
+
 def test_T9_single_region_covering_every_longitude_has_no_bounding_box():
 	''' a circle holding the pole spans every longitude: bounds say so, boundingBox is loud (not a zero-width box) '''
 	circle = ASTCircle(center=[10, 89], radius=3)
