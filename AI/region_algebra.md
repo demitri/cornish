@@ -111,7 +111,9 @@ corner cannot be chained (their arcs do not meet endpoint-to-endpoint), and a
 very thin lens can read as pinched at a given `npoints`. A pinch whose smaller
 lobe holds fewer than 11 loop vertices is not flagged as a revisit (a loop of
 fewer than 22 vertices never is); nothing but the polygon-versus-region
-post-condition (untested for this case) guards such a polygon.
+post-condition (untested for this case) guards such a polygon. Turning a small
+circle into a polygon of 5 or 6 points can raise `ValueError` (the interior
+probe falls outside so few vertices); 7 or more points work.
 
 `bounds` of a non-negated union on a sky frame is the wrap-aware cover of its
 members' bounds (AST's own box for a union can miss a sliver, e.g.

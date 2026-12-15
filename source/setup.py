@@ -65,8 +65,8 @@ setup(
     },
     #setup_requires=['wheel'], # needed to package for distribution
     install_requires=[
-        # minimum version verified against the ASTMoc / STC-S features (AST 9.3)
-        'starlink-pyast>=4.0.1',
+        # 4.2.0 reports wrong bounds for a polygon; 4.3.1 is the oldest verified
+        'starlink-pyast>=4.3.1',
         # hard dependencies of the bridge module (SPEC-04); astropy 7 is the
         # verified floor and itself sets the effective python floor of 3.11
         'numpy>=2.0',
