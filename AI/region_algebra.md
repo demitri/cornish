@@ -124,7 +124,9 @@ with a member whose own bounds do not enclose it, raises the negation message.
 from centre and corner (`_sky_box_from_frame_bounds`), which describes a box
 across RA=0 correctly; two opposite corners would read it as the complementary
 box. A region covering every longitude (one holding a pole) raises `ValueError`
-there; its `bounds` read lower == upper longitude together with a pole in the latitude range (equal longitudes elsewhere are a zero-width meridian region, which keeps its box). Regions on a non-sky frame
+there; AST's raw bounds for it run longitude 0 to 2pi (the public `bounds` read lower == upper),
+whereas a zero-width meridian region, even one ending at a pole, has equal raw
+longitudes and keeps its box. Regions on a non-sky frame
 keep the two-corner box. `bounds` of an intersection of near-coincident circles
 can still raise the negation message (AST's box for the lens fails the probes),
 and a circle's AST latitude bound can fall a few arcseconds short of its edge.
