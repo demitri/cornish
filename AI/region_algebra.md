@@ -1,9 +1,8 @@
 # Region algebra, the type registry, and compound repair (SPEC-03)
 
-Implemented on branch `claude/spec-03a` (2026-09-03), against the frozen
+Implemented and merged to master (merge 384172d), against the frozen
 `specs/SPEC-03A_algebra_design.md` in the machine-local design corpus
-(`local_development/2026-07-09 Claude Fable project review/`). Not merged —
-that is the owner's call. Suite 379 → 557 passing, also under
+(`local_development/2026-07-09 Claude Fable project review/`). The suite also passes under
 `-W error::DeprecationWarning`.
 
 ## What you can now write
