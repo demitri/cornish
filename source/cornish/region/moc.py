@@ -136,7 +136,11 @@ def _check_same_sky(wcs:WCS, frameset:Ast.FrameSet, shape:tuple):
 	if not on_sky.any():
 		raise NoWCSFound("None of the sampled pixels of the mask has a sky position.")
 	# AST's grid coordinates are 1-based; sky -> pixel is the direction it uses
-	grid = frameset.tran(bridge.to_frame_units(sky[on_sky], frameset), False)
+	# by way of ICRS: the bridge gives (longitude, latitude), which is not the
+	# axis order of a frame set made from a latitude-first header
+	icrs = Ast.SkyFrame("System=ICRS")
+	to_icrs = frameset.getframe(Ast.CURRENT).convert(icrs)
+	grid = frameset.tran(to_icrs.tran(bridge.to_frame_units(sky[on_sky], icrs), False), False)
 	error = np.hypot(grid[0] - 1 - columns.ravel()[on_sky], grid[1] - 1 - rows.ravel()[on_sky])
 	if not np.all(error < 0.25): # also refuses AST.BAD and NaN
 		raise ValueError("AST and astropy disagree on where this WCS puts the image "
@@ -374,7 +378,8 @@ class ASTMoc(ASTRegion):
 
 		moc = Ast.Moc(f"MaxOrder={order}")
 		if len(uniq) > 0:
-			native = np.int32 if uniq.dtype.itemsize == 4 else np.int64
+			# an unsigned 32 bit column does not fit int32
+			native = np.int32 if uniq.dtype.itemsize == 4 and uniq.dtype.kind == "i" else np.int64
 			moc.addmocdata(uniq.astype(native), Ast.OR, 0, order)
 		return cls(ast_object=moc)
 
@@ -412,13 +417,20 @@ class ASTMoc(ASTRegion):
 			max_order = as_integer(max_order, "max_order")
 			if not (1 <= max_order <= _AST_MAX_ORDER):
 				raise ValueError(f"'max_order' must be in the range 1..{_AST_MAX_ORDER} (got {max_order}).")
+		if value is True and mask.dtype != bool and not np.isin(mask, (0, 1)).all():
+			raise ValueError("The mask is not boolean and holds values other than 0 and 1: "
+			                 "give the pixel 'value' that marks coverage.")
 		is_nan = isinstance(value, (float, np.floating)) and np.isnan(value)
 		selected = (np.isnan(mask) if is_nan else mask == value).astype(np.uint8)
 		frameset = _image_frameset(wcs, mask.shape)
 
 		# with nothing selected, AST only sets the order that suits the pixel size
 		probe = Ast.Moc()
-		probe.addpixelmask(np.zeros(mask.shape[::-1], np.uint8), Ast.EQ, 1, 0, frameset, 0, Ast.OR)
+		try:
+			probe.addpixelmask(np.zeros(mask.shape[::-1], np.uint8), Ast.EQ, 1, 0, frameset, 0, Ast.OR)
+		except Ast.INVAR as e:
+			raise ValueError("AST can't choose cells for this image: its central pixel is off the sky, "
+			                 f"or smaller than HEALPix order {_AST_MAX_ORDER} resolves.") from e
 		pixel_order = probe.MaxOrder
 		order = pixel_order if max_order is None else max_order
 
@@ -455,19 +467,25 @@ class ASTMoc(ASTRegion):
 		# materialized first: the complement of an empty MOC with no order is of order 0
 		cells = _plain_cells(self.astObject)
 		if ast_region.Class == "Moc":
-			ast_region = _plain_cells(ast_region)
-		elif cells.test("MaxOrder") and cells.MaxOrder == 0:
-			raise ValueError("A region cannot be added to a MOC of order 0 (AST crashes).")
-		if operation == Ast.AND and cells.MocLength == 0 and ast_region.Class == "Moc":
-			# AST's AND of a MOC into one with no cells copies the operand
-			if ast_region.test("MaxOrder") and not cells.test("MaxOrder"):
-				cells.MaxOrder = ast_region.MaxOrder
-			self.astObject = cells
-			return
-		try:
-			cells.addregion(ast_region, operation)
-		except Ast.NOSKY as e:
-			raise NotASkyRegion(f"Only regions defined in a sky frame can be added to a MOC (got a region in a '{ast_region.getregionframe().Class}' frame).") from e
+			operand = _plain_cells(ast_region)
+		else:
+			if cells.test("MaxOrder") and cells.MaxOrder == 0:
+				raise ValueError("A region cannot be added to a MOC of order 0 (AST crashes).")
+			# A region is made into cells first: AST's AND of a region that gets no
+			# cell leaves a MOC of one range as it was, not empty
+			operand = Ast.Moc(",".join(f"{name}={cells.get(name)}" for name in ("MaxOrder", "MinOrder")
+			                           if cells.test(name)))
+			try:
+				operand.addregion(ast_region, Ast.OR)
+			except Ast.NOSKY as e:
+				raise NotASkyRegion(f"Only regions defined in a sky frame can be added to a MOC (got a region in a '{ast_region.getregionframe().Class}' frame).") from e
+
+		if operation == Ast.AND and cells.MocLength == 0:
+			# and AST's AND of a MOC into one with no cells copies the operand
+			if operand.test("MaxOrder") and not cells.test("MaxOrder"):
+				cells.MaxOrder = operand.MaxOrder
+		else:
+			cells.addregion(operand, operation)
 		self.astObject = cells # only now: a refused add leaves this MOC as it was
 
 	def toMoc(self, max_order:int=None, resolution:u.Quantity=None) -> ASTMoc:
@@ -489,7 +507,11 @@ class ASTMoc(ASTRegion):
 		return self._combined(others, Ast.AND, "intersection")
 
 	def subtract(self, other:Union[ASTRegion, Ast.Region]) -> ASTMoc:
-		''' A new MOC covering what this one covers and ``other`` does not; see :meth:`union`. '''
+		'''
+		A new MOC covering what this one covers and ``other`` does not; see
+		:meth:`union`. (:meth:`difference` and :meth:`symmetricDifference` build an
+		:class:`ASTCompoundRegion`, as for any region.)
+		'''
 		common = self.intersection(other)
 		return self._combined((common,), Ast.XOR, "subtract") # a - b = a ^ (a & b)
 

@@ -302,6 +302,10 @@ def test_moc_from_fits_order_29_header_keeps_the_cells():
 	moc = ASTMoc.fromFITS(moc_hdu(uniq, MOCORDER=29))
 	assert moc.maxOrder == 8
 	assert sorted(moc.toFITS().data["UNIQ"]) == uniq
+	# an unsigned 32 bit column, with a cell number beyond the signed range
+	high = 4 * 4**14 + 5
+	unsigned = moc_hdu(np.array([high], dtype=np.uint32), MOCORDER=14)
+	assert ASTMoc.fromFITS(unsigned).toFITS().data["UNIQ"].tolist() == [high]
 	empty = ASTMoc.fromFITS(moc_hdu(np.array([], dtype=np.int32), MOCORDER=12))
 	assert (empty.maxOrder, empty.nCells, empty.area.value) == (12, 0, 0)
 
@@ -331,6 +335,19 @@ def test_moc_set_operations_agree_with_mocpy():
 		assert (result.nCells, result.maxOrder) == (0, 11)
 	with pytest.raises(ValueError):
 		a.union()
+
+
+def test_moc_intersection_and_subtraction_with_a_region_that_gets_no_cell():
+	'''AST's AND of such a region leaves a MOC of one range as it was.'''
+	one_cell = ASTMoc.fromString("6/2463")
+	disjoint = ASTCircle(center=[200.0, -60.0], radius=5.0 * u.deg)
+	speck = ASTCircle(center=[200.0, -60.0], radius=0.001 * u.deg)
+	for other in (disjoint, speck):
+		assert one_cell.intersection(other).nCells == 0
+		assert one_cell.subtract(other).toString() == one_cell.toString()
+		added = ASTMoc.fromString("6/2463")
+		added.add(other, Ast.AND)
+		assert added.nCells == 0
 
 
 def test_negated_moc_describes_the_complement():
@@ -485,6 +502,9 @@ def test_moc_from_image_mask_order_wcs_forms_and_values():
 		assert moc.maxOrder == 14
 		assert_coverage(moc, expected, 14)
 	assert ASTMoc.fromImageMask(np.zeros((200, 300), bool), header).nCells == 0
+	# latitude first, as an astropy WCS
+	swapped = image_header(ctype=("DEC--TAN", "RA---TAN"), crval=(-20.0, 150.0))
+	assert_coverage(ASTMoc.fromImageMask(mask, WCS(swapped)), true_cells(WCS(swapped), mask, 16), 16)
 
 	# coarser than the pixels: every cell that holds a covered one, so the small
 	# islands and a lone pixel stay
@@ -534,6 +554,8 @@ def test_moc_from_image_mask_refuses():
 	lookup.cpdis1 = DistortionLookupTable(np.zeros((2, 2), np.float32), (1, 1), (1, 1), (1, 1))
 	for bad_mask, wcs, kwargs, error in (
 			(mask.T, header, {}, ValueError),                    # not the header's shape
+			(mask * np.uint8(255), header, {}, ValueError),      # 0/255 with the default value
+			(mask, image_header(ctype=("RA---SIN", "DEC--SIN"), CRPIX1=1e5), {}, ValueError), # centre off the sky
 			(mask, WCS(header), dict(max_order=28), ValueError),
 			(mask, lookup, {}, ValueError),
 			(mask, image_header(CPDIS1="Lookup"), {}, ValueError),
