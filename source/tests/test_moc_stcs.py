@@ -397,8 +397,10 @@ def test_moc_resolution_and_min_order(circle):
 def test_moc_refuses_a_region_too_small_to_choose_an_order_for():
 	'''AST segfaults on this.'''
 	speck = ASTCircle(center=[30.0, 45.0], radius=1.0 * u.arcsec)
-	with pytest.raises(ValueError):
-		ASTMoc().add(speck)
+	point = Ast.PointList(Ast.SkyFrame("System=ICRS"), [[0.5], [0.8]])
+	for region in (speck, point):
+		with pytest.raises(ValueError):
+			ASTMoc().add(region)
 	moc = ASTMoc(max_order=21)
 	moc.add(speck)
 	assert moc.pointInRegion([30.0, 45.0])

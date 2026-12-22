@@ -70,14 +70,16 @@ def _order_for(max_order:int, resolution:u.Quantity) -> int:
 
 def _check_order_exists(ast_region:Ast.Region):
 	'''
-	With no order given, AST takes the one whose cells are a thousandth of the
-	region's radius, and segfaults when that is finer than it holds.
+	With no order given, AST takes the order whose cells are nearest a
+	thousandth of the region's radius. It segfaults when that is finer than it
+	holds, and a radius of zero (a point) gives order 0 and cells nowhere near.
 	'''
 	radius = ast_region.getregiondisc()[1]
 	if radius == Ast.BAD:
 		return # no disc to take an order from: AST does not crash on these
 	arcsec = bridge.from_frame_distance(radius, ast_region) * 3600.0
-	if 0 < 0.001 * arcsec < 1.2 * Ast.Moc(f"MaxOrder={_AST_MAX_ORDER}").MaxRes:
+	# "nearest" reaches the next order below 0.707 of the finest cell
+	if 0.001 * arcsec < 0.75 * Ast.Moc(f"MaxOrder={_AST_MAX_ORDER}").MaxRes:
 		raise ValueError(f"The region (radius {arcsec:.3g} arcsec) is too small for AST to choose an order: "
 		                 "create the MOC with a 'max_order'.")
 

@@ -147,8 +147,11 @@ starts from a grid of cells of order `MinOrder` (default `max_order - 5`) and
 misses what falls between their sample points. A one-degree circle at order 8
 is often empty. `min_order=max_order - 1` covers it completely. This is why
 `boundingCircle()`'s error text does **not** point users at `toMoc()` for
-negated geometry. AST segfaults adding a region to a MOC of order 0, which
-`ASTMoc` refuses. `Negated` changes a MOC's containment only, so `ASTMoc`
+negated geometry. AST segfaults adding a region to a MOC of order 0, and
+adding one under about 1.1 arcsec in radius to a MOC with no order, both of
+which `ASTMoc` refuses. Not guarded (hand-built pyast regions only): a sky
+region that small with an extra non-sky axis (`Ast.Prism`) still segfaults, and
+a region with no bounding disc, such as a half-sky `Ast.Interval`, gets order 0. `Negated` changes a MOC's containment only, so `ASTMoc`
 materializes the complement before reporting area, cells or serializations.
 
 `fromImageMask` refuses an image with a selected pixel too thin for its
