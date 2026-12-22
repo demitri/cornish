@@ -146,6 +146,9 @@ class ASTPolygon(ASTRegion):
 		:param header: a FITS header (astropy, fitsio, an array of cards, a dict, or a string)
 		:param maxerr: (fallback path) maximum deviation of the polygon from the true field outline
 		:param maxvert: (fallback path) maximum number of vertices in the returned polygon
+
+		On a latitude-first sky frame (a DEC, RA header) membership and MOC coverage
+		are right, but ``bounds``, ``boundingCircle()`` and ``area`` can be silently wrong.
 		'''
 		if header is None:
 			raise ValueError("A FITS header must be provided.")
@@ -342,6 +345,9 @@ class ASTPolygon(ASTRegion):
 		  have fewer than 3 hull vertices on the grid, or span a hemisphere or more
 
 		:returns: new ``ASTPolygon`` object
+
+		On a latitude-first sky frame (a DEC, RA header) membership and MOC coverage
+		are right, but ``bounds``, ``boundingCircle()`` and ``area`` can be silently wrong.
 		'''
 		if points is None:
 			raise ValueError("Coordinate points must be provided to create a polygon.")
@@ -528,8 +534,9 @@ class ASTPolygon(ASTRegion):
 				polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, vertices[:, ::-1]))
 			return polygon
 
-		# Back to the given frame's axis order. There AST reports Negated for
-		# either winding, so ask a point inside the hull: the vertex centroid.
+		# Back to the given frame's axis order. There AST's Negated flag is no
+		# reliable guide to the side (some polygons report it for both windings),
+		# so ask a point inside the hull: the vertex centroid.
 		x_hull, y_hull = pix_poly.getregionpoints()
 		inside = wcs.tran([[np.mean(x_hull)], [np.mean(y_hull)]], True)[::-1, 0]
 		vertices = np.ascontiguousarray(vertices[::-1])

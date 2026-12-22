@@ -166,10 +166,14 @@ there can stay out of reach.
 
 ## Latitude-first sky frames (a `DEC`, `RA` header)
 
-AST reports `Negated` for either winding of a polygon there, so membership,
-`toMoc` and overlaps of a footprint are right while `bounds` returns the whole
-sky without an error, `boundingCircle()` and `interiorPointMesh()` raise, and
-`area` is meaningless.
+AST's `Negated` flag is not a reliable test of a polygon's side there (some
+report it for both windings); membership, `toMoc` and overlaps are right. A
+polygon that reports `Negated` returns the whole sky from `bounds` without an
+error and raises from `boundingCircle()` and `interiorPointMesh()`; one that
+does not can return a `boundingCircle()` about twice too large.
+
+`ASTPolygon.area` is wrong for ordinary image footprints in either axis order
+(a negative value near a whole sphere).
 
 ## Review state
 

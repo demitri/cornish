@@ -572,10 +572,10 @@ def test_moc_from_image_mask(header):
 		assert moc.pointInRegion(wcs.pixel_to_world(i + 0.5 * (i == 90 and j == 100), j)) is covered
 
 
-@pytest.mark.parametrize("ra", [150.0, 0.0], ids=["plain", "ra0"])
-def test_footprint_and_hull_of_a_latitude_first_header(ra):
+@pytest.mark.parametrize("ra,angle", [(150.0, 0.0), (0.0, 30.0)], ids=["plain", "ra0-rotated"])
+def test_footprint_and_hull_of_a_latitude_first_header(ra, angle):
 	'''AST's mapped footprint of a DEC/RA header is the sky outside the image.'''
-	header = image_header(ctype=("DEC--TAN", "RA---TAN"), crval=(20.0, ra), angle=0.0)
+	header = image_header(ctype=("DEC--TAN", "RA---TAN"), crval=(20.0, ra), angle=angle)
 	wcs = WCS(header)
 	inside = wcs.pixel_to_world(150, 100)
 	outside = wcs.pixel_to_world(600, 100)
