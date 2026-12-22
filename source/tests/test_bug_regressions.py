@@ -170,6 +170,8 @@ def test_fromPointsOnSkyFrame_holds_every_point(points):
 
 @pytest.mark.parametrize("points", [
 	pytest.param([[30, 0], [31, 0], [32, 0]], id="collinear"),
+	# on the great circle leaving (30, 45) at position angle 37 degrees
+	pytest.param([[30.0, 45.0], [30.342348270, 45.318944721], [31.126894015, 46.032753012], [31.751190226, 46.584143672]], id="oblique collinear"),
 	pytest.param([[30, 45], [31, 45], [31, 45]], id="two distinct"),
 	pytest.param([[30, 45], [30, 45], [30, 45]], id="one position"),
 	pytest.param([[30, 45], [30.0000001, 45], [30, 45.0000001]], id="closer than the grid"),

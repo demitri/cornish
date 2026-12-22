@@ -312,6 +312,9 @@ class ASTPolygon(ASTRegion):
 		'''
 		Create an ``ASTPolygon`` specifically in a sky frame from an array of points.
 
+		The hull is found on a grid of 10 arcsec pixels, so an input point on its edge
+		can fall a few arcsec outside the result, even with the default expansion.
+
 		Points can be provided in any of the bridge-accepted forms — SkyCoords,
 		Quantities, bare values in degrees — either as coordinate pairs, e.g.
 
@@ -328,12 +331,9 @@ class ASTPolygon(ASTRegion):
 		:param points: coordinate points, either as a list of coordinate pairs or two parallel ra,dec arrays
 		:param frame: the frame the points lie in, specified as an ``ASTSkyFrame`` object
 		:param expand_by: number of pixels (of 10 arcsec) by which each hull vertex is moved away from the centroid
-		:raises ValueError: the points enclose no area at the 10 arcsec resolution of the grid
-		  on which the hull is found, or span a hemisphere or more
+		:raises ValueError: the points enclose no area (one great circle, or narrower than the
+		  grid), or span a hemisphere or more
 
-		The hull is found on that grid, so an input point on its edge can fall a few arcsec
-		outside the result, even with the default expansion. Points along an oblique great
-		circle may give a thin sliver rather than an error.
 		:returns: new ``ASTPolygon`` object
 		'''
 		if points is None:
@@ -397,7 +397,7 @@ class ASTPolygon(ASTRegion):
 		if M == 0 :
 		   if 2.0*radius < ACC:
 		      raise ValueError("The points span less than the 10 arcsec grid used to find "
-		                       "their hull; they do not enclose an area.")
+		                       "their hull.")
 		   M = int( 2 + 2.0*radius/ACC )
 
 		#  Create a minimal set of FITS-WCS headers that describe a TAN
@@ -426,6 +426,13 @@ class ASTPolygon(ASTRegion):
 		#  Use this FrameSet to transform all the (RA,Dec) positions into pixel
 		#  coordinates within the grid.
 		( x_list, y_list ) = wcs.tran( [ra_list, dec_list], False )
+
+		#  Great circles are straight lines in a TAN projection, so points on one
+		#  have no width here. Rounding to pixels would give them some.
+		offsets = np.array([x_list, y_list])
+		offsets -= offsets.mean(axis=1, keepdims=True)
+		if np.linalg.svd(offsets, compute_uv=False)[-1] < 1e-3: # pixels
+			raise ValueError("The points lie on one great circle; they do not enclose an area.")
 
 		#  Create an integer numpy array of the same shape, filled with zeros.
 		ar = np.zeros( shape=(M,M), dtype=int )
