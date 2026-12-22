@@ -173,7 +173,7 @@ error and raises from `boundingCircle()` and `interiorPointMesh()`; one that
 does not can return a `boundingCircle()` about twice too large.
 
 `ASTPolygon.area` is wrong for ordinary image footprints in either axis order
-(a negative value near a whole sphere).
+(a negative value, about -4 pi steradians for an RA-first header).
 
 ## Review state
 

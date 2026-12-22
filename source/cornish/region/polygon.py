@@ -148,7 +148,8 @@ class ASTPolygon(ASTRegion):
 		:param maxvert: (fallback path) maximum number of vertices in the returned polygon
 
 		On a latitude-first sky frame (a DEC, RA header) membership and MOC coverage
-		are right, but ``bounds``, ``boundingCircle()`` and ``area`` can be silently wrong.
+		are right, but ``bounds`` and ``boundingCircle()`` can be silently wrong.
+		``area`` is wrong for image footprints in either axis order.
 		'''
 		if header is None:
 			raise ValueError("A FITS header must be provided.")
@@ -347,7 +348,8 @@ class ASTPolygon(ASTRegion):
 		:returns: new ``ASTPolygon`` object
 
 		On a latitude-first sky frame (a DEC, RA header) membership and MOC coverage
-		are right, but ``bounds``, ``boundingCircle()`` and ``area`` can be silently wrong.
+		are right, but ``bounds`` and ``boundingCircle()`` can be silently wrong.
+		``area`` is wrong for image footprints in either axis order.
 		'''
 		if points is None:
 			raise ValueError("Coordinate points must be provided to create a polygon.")
