@@ -48,7 +48,8 @@ SYSTEM_CARDS = {
 	SkySystem.FK5: ("RA---", "DEC--", {"RADESYS": "FK5", "EQUINOX": 2000.0}),
 	SkySystem.FK4: ("RA---", "DEC--", {"RADESYS": "FK4", "EQUINOX": 1950.0}),
 	SkySystem.GALACTIC: ("GLON-", "GLAT-", {}),
-	SkySystem.ECLIPTIC: ("ELON-", "ELAT-", {}),
+	# stated because with CROTA2 and no EQUINOX, AST reads the header as B1950
+	SkySystem.ECLIPTIC: ("ELON-", "ELAT-", {"EQUINOX": 2000.0}),
 }
 
 #: Whole-sky projections verified this design cycle. A zenithal or conic code
@@ -638,6 +639,8 @@ class SkyPlot(CornishPlot):
 		finally:
 			self._shielded.raise_pending()
 		commands = self._grf.take_commands()
+		if not any(command["op"] != "attr" for command in commands):
+			logger.warning("Layer '%s': nothing of it is on this plot, so it draws nothing.", layer_id)
 		self._warn_if_text_escapes_the_viewport(layer_id, commands)
 
 		existing = self._layers.get(layer_id)
@@ -974,7 +977,8 @@ class SkyPlot(CornishPlot):
 
 		coordinates = bridge.to_frame_units(position, self.astPlot, squeeze=True)
 		resolved = self._resolve_colour(colour, color, FOREGROUND_COLOUR)
-		settings = {"Colour(Strings)": resolved, "Size(Strings)": _positive(size, "size"),
+		# Escape=0: a '%' in a caller's text is a percent sign, not an AST escape
+		settings = {"Escape": 0, "Colour(Strings)": resolved, "Size(Strings)": _positive(size, "size"),
 		            "Font(Strings)": font_code}
 		layer_id = self._next_layer_id("text", name)
 		return self._capture(
@@ -1209,7 +1213,7 @@ class SkyPlot(CornishPlot):
 		start, finish, midpoint = self._place_scale_bar(length_radians)
 
 		resolved = self._resolve_colour(colour, color, FOREGROUND_COLOUR)
-		settings = {"Colour(Curves)": resolved, "Colour(Strings)": resolved}
+		settings = {"Escape": 0, "Colour(Curves)": resolved, "Colour(Strings)": resolved}
 
 		first, last = self._graphics_of(start), self._graphics_of(finish)
 		along = (last - first) / np.linalg.norm(last - first)
@@ -1312,8 +1316,12 @@ class SkyPlot(CornishPlot):
 			                 "than the full small circle of constant declination there.")
 		half_span = math.asin(half / cos_latitude)
 
-		return tuple(self._swap_if_latitude_first(np.array([value, latitude]))
-		             for value in (longitude - half_span, longitude + half_span, longitude))
+		start, finish = (self._swap_if_latitude_first(np.array([value, latitude]))
+		                 for value in (longitude - half_span, longitude + half_span))
+		# halfway along the great circle, which lies poleward of the parallel
+		frame = bridge.current_frame_of(self.astPlot)
+		midpoint = frame.offset(start, finish, float(length_radians) / 2.0)
+		return start, finish, np.asarray(midpoint)
 
 	# ------------------------------------------------------------------
 	# construction from an existing WCS
@@ -1602,7 +1610,9 @@ class SkyPlot(CornishPlot):
 		request.add_header("Content-Type", "application/json")
 		request.add_header("Authorization", f"Bearer {token}")
 		try:
-			with urllib.request.urlopen(request, timeout=2.0) as response:
+			# no proxy: the daemon is on this machine, and the token stays on it
+			opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+			with opener.open(request, timeout=2.0) as response:
 				response.read()
 		except urllib.error.HTTPError as error:
 			detail = error.read().decode("utf-8", "replace")
@@ -1723,7 +1733,7 @@ class SkyPlot(CornishPlot):
 						logger.warning("to_matplotlib: unknown font %r drawn as normal.", font)
 					weight, slant = FONT_STYLES.get(font, FONT_STYLES[1])
 					axes.text(command["x"], command["y"], command["text"],
-					          fontweight=weight, fontstyle=slant,
+					          fontweight=weight, fontstyle=slant, parse_math=False,
 					          color=colour_of(state["text"]["colour"]), zorder=order,
 					          fontsize=max(char_height * float(state["text"]["size"]) * unit, 1.0),
 					          rotation=-text_rotation(*command["up"]), rotation_mode="anchor",

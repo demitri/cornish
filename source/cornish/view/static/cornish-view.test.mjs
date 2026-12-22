@@ -239,6 +239,10 @@ test("apply rejects a malformed command and keeps what it had", () => {
 			layers: [{ id: "a", commands: [bad] }] }), EnvelopeFormatError);
 	}
 	assert.deepEqual(Array.from(view.layers.keys()), ["grid"]);
+	const before = view.canvas;
+	assert.throws(() => view.apply(envelope({ canvas: { ...CANVAS, margin: 0.3 },
+		layer: { id: "ghost", action: "append" } })), EnvelopeFormatError);
+	assert.equal(view.canvas, before);
 });
 
 test("apply rejects a wrong document type", () => {

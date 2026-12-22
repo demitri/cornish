@@ -283,10 +283,15 @@ def test_rotation_must_be_an_angle():
 	("FK5", "RA---TAN", "DEC--TAN", {"RADESYS": "FK5", "EQUINOX": 2000.0}),
 	("FK4", "RA---TAN", "DEC--TAN", {"RADESYS": "FK4", "EQUINOX": 1950.0}),
 	("GALACTIC", "GLON-TAN", "GLAT-TAN", {}),
-	("ECLIPTIC", "ELON-TAN", "ELAT-TAN", {}),
+	("ECLIPTIC", "ELON-TAN", "ELAT-TAN", {"EQUINOX": 2000.0}),
 ])
 def test_per_system_cards(system, ctype1, ctype2, extra):
-	cards = SkyPlot(extent=circle(), system=system)._cards
+	plot = SkyPlot(extent=circle(), system=system, rotation=30)
+	cards = plot._cards
+	# rotated too, the plot is centred on the extent: AST reads the cards as meant
+	middle = plot._sky_at_gbox(0.5, 0.5)
+	assert plot.astPlot.getframe(Ast.CURRENT).distance(
+		middle, np.radians([cards["CRVAL1"], cards["CRVAL2"]])) < 1e-8
 	assert cards["CTYPE1"] == ctype1 and cards["CTYPE2"] == ctype2
 	for key, value in extra.items():
 		assert cards[key] == value
@@ -1068,3 +1073,28 @@ def test_a_scale_bar_whose_middle_leaves_the_plot_is_not_clipped():
 	ends = WCS(fits.Header(header)).pixel_to_world(np.array(bar["x"])[[0, -1]] * 360 - 0.5,
 	                                               np.array(bar["y"])[[0, -1]] * 360 - 0.5)
 	assert ends[0].separation(ends[1]).deg == pytest.approx(90, rel=1e-4)
+
+
+def test_percent_signs_in_a_callers_text_are_drawn(plot):
+	plot.addText("20%-30%", [30, 45], name="t")
+	plot.addScaleBar(30 * u.arcmin, label="100%+")
+	texts = [c["text"] for layer in plot.document()["layers"] if layer["id"] in ("t", "scalebar")
+	         for c in layer["commands"] if c["op"] == "text"]
+	assert sorted(texts) == ["100%+", "20%-30%"]
+
+
+@pytest.mark.parametrize("latitude", [60.0, -60.0])
+def test_the_scale_bar_label_stands_beside_the_bar(latitude):
+	plot = SkyPlot(extent=circle(centre=(30.0, latitude), radius=10.0))
+	plot.addScaleBar(10 * u.deg)
+	commands = next(layer for layer in plot.document()["layers"] if layer["id"] == "scalebar")["commands"]
+	bar = next(c for c in commands if c["op"] == "line")
+	label = next(c for c in commands if c["op"] == "text")
+	on_the_bar = np.interp(label["x"], *zip(*sorted(zip(bar["x"], bar["y"]))))
+	assert label["y"] - on_the_bar == pytest.approx(0.009, abs=0.001)
+
+
+def test_a_layer_with_nothing_on_the_plot_says_so(plot, caplog):
+	with caplog.at_level(logging.WARNING, logger="cornish"):
+		plot.addPoints(ra=[210.0], dec=[-45.0])
+	assert "draws nothing" in caplog.text

@@ -53,6 +53,11 @@ layout server-side; no consumer measures text or places labels.
   The codec is stricter than the schema, which cannot say it, about huge
   integers in number or unknown fields, characters XML cannot carry, colour
   strings and the order of the `gbox` corners (x2 > x1, y2 > y1).
+- **A caller's text is drawn with `Escape=0`**: otherwise AST eats `%` sequences
+  even though the backend is told not to expect escapes.
+- **A compass or scale bar needs its starting corner on the sky**, so an
+  all-sky plot takes neither.
+- **The daemon is reached without a proxy**, so the token stays on the machine.
 - **AST takes a polygon's inside from the order of its vertices.** The outside
   winding outlines everything but the polygon, so in a finite plot the outline
   includes the frame border in the region's colour; in an all-sky plot the two

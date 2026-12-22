@@ -182,6 +182,10 @@ export class CornishView {
 				const { x, y } = command;
 				if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length
 					|| !x.every(finite) || !y.every(finite)) fail("'x' and 'y' must be equal arrays of numbers.");
+			} else if (command.op === "image") {
+				if (typeof command.href !== "string" || command.href.slice(0, 5) !== "data:") {
+					fail("an image href must be a 'data:' URI.");
+				}
 			} else if (command.op === "text") {
 				if (typeof command.text !== "string" || !finite(command.x) || !finite(command.y)) {
 					fail("a text needs 'text', 'x' and 'y'.");
@@ -227,8 +231,8 @@ export class CornishView {
 
 	_applyEnvelope(body, hasLayer) {
 		if (Array.isArray(body.commands)) this._checkCommands(body.commands);
+		// the canvas is stored only once nothing is left to refuse
 		const canvasChanged = Boolean(body.canvas);
-		if (canvasChanged) this.canvas = body.canvas;
 
 		if (!hasLayer) {
 			// the canvas-only form: plot creation / re-theming
@@ -239,6 +243,7 @@ export class CornishView {
 			if (Object.prototype.hasOwnProperty.call(body, "commands")) {
 				throw new EnvelopeFormatError("A canvas-only envelope must not carry 'commands'.");
 			}
+			this.canvas = body.canvas;
 			this._renderAll();
 			return;
 		}
@@ -255,6 +260,7 @@ export class CornishView {
 		const existing = this.layers.get(spec.id);
 		if (action === "delete") {
 			if (!existing) throw new EnvelopeFormatError(`Cannot delete layer '${spec.id}': it does not exist.`);
+			if (canvasChanged) this.canvas = body.canvas;
 			this.layers.delete(spec.id);
 			if (canvasChanged) { this._renderAll(); return; }
 			this._removeLayerElement(spec.id);
@@ -276,8 +282,10 @@ export class CornishView {
 			if (spec.kind !== undefined && spec.kind !== existing.kind) {
 				throw new EnvelopeFormatError(`layer.kind '${spec.kind}' does not match the stored kind on append.`);
 			}
+			if (canvasChanged) this.canvas = body.canvas;
 			existing.commands = existing.commands.concat(body.commands);
 		} else {
+			if (canvasChanged) this.canvas = body.canvas;
 			this.layers.set(spec.id, {
 				kind: spec.kind,
 				z: spec.z === undefined ? 0 : spec.z,

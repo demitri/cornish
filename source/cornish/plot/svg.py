@@ -96,7 +96,10 @@ def _comment(text: str) -> str:
 	An XML comment carrying a diagnostic. ``--`` is illegal inside a comment, so
 	it is spaced out rather than dropped — the message stays readable.
 	'''
-	return f"<!-- {_escape_text(str(text)).replace('--', '- -')} -->"
+	body = _escape_text(str(text))
+	while "--" in body:        # one pass leaves "- --" of three hyphens
+		body = body.replace("--", "- -")
+	return f"<!-- {body} -->"
 
 
 # ---------------------------------------------------------------------------

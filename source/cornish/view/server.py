@@ -219,7 +219,7 @@ class _Handler(BaseHTTPRequestHandler):
 		self._body_read = True
 		try:
 			return json.loads(raw.decode("utf-8")), True
-		except (UnicodeDecodeError, json.JSONDecodeError) as error:
+		except (ValueError, RecursionError) as error:     # bad UTF-8, bad JSON, absurd numbers or nesting
 			self._send_error_json(HTTPStatus.BAD_REQUEST, f"The body is not valid JSON: {error}")
 			return None, False
 
@@ -563,7 +563,8 @@ def ensure_daemon(*, port: int = DEFAULT_PORT, launch: bool = True) -> tuple:
 
 	def healthy() -> bool:
 		try:
-			with urllib.request.urlopen(f"{base_url}/healthz", timeout=1.0) as response:
+			opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))    # never a proxy
+			with opener.open(f"{base_url}/healthz", timeout=1.0) as response:
 				# another service may hold the port, and must not be sent the token
 				return response.status == 200 and "cornish_view" in json.load(response)
 		except (urllib.error.URLError, OSError, ValueError):

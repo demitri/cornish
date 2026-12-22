@@ -46,7 +46,7 @@ ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}\Z")      # "$" would let a newli
 #: characters XML 1.0 cannot carry, escaped or not (lone surrogates included)
 NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
-_VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)$")
+_VERSION_PATTERN = re.compile(r"^([0-9]+)\.([0-9]+)\Z")
 
 _JUST_VERTICAL = "TCBM"
 _JUST_HORIZONTAL = "LCR"
@@ -475,26 +475,29 @@ def _check_layer_object(layer, path: str) -> str:
 # the two public validators
 # ---------------------------------------------------------------------------
 
-def _check_serializable(value, path: str) -> None:
+def _check_serializable(value, path: str, depth: int = 0) -> None:
 	'''
 	Everything in a body, unknown ops and fields included, is kept and must still
-	come out as canonical JSON in UTF-8 and as SVG: no NaN or infinity, no integer
-	that a JavaScript number cannot hold exactly, no character XML cannot carry.
+	come out as canonical JSON in UTF-8 and as SVG: no NaN or infinity, no number
+	beyond what a JavaScript number counts exactly, no character XML cannot
+	carry, no nesting deep enough to exhaust the stack.
 	'''
+	if depth > 64:
+		_fail(path, "nested too deeply.")
 	if isinstance(value, float) and not math.isfinite(value):
 		_fail(path, f"expected a finite number; got {value!r}.")
-	elif isinstance(value, int) and abs(value) > 2 ** 53 - 1:
-		_fail(path, "an integer must be within +/-(2^53 - 1).")
+	elif isinstance(value, (int, float)) and abs(value) > 2 ** 53 - 1:
+		_fail(path, "a number must be within +/-(2^53 - 1).")
 	elif isinstance(value, str):
 		if NOT_XML.search(value):
 			_fail(path, "the string holds a control character or a lone surrogate.")
 	elif isinstance(value, dict):
 		for key, item in value.items():
-			_check_serializable(key, path)
-			_check_serializable(item, f"{path}/{key}")
+			_check_serializable(key, path, depth + 1)
+			_check_serializable(item, f"{path}/{key}", depth + 1)
 	elif isinstance(value, (list, tuple)):
 		for index, item in enumerate(value):
-			_check_serializable(item, f"{path}/{index}")
+			_check_serializable(item, f"{path}/{index}", depth + 1)
 
 
 def validate_envelope(doc: dict) -> None:

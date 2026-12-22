@@ -132,7 +132,7 @@ def flask_blueprint(registry: Optional[PlotRegistry] = None, *,
 			                               f"got '{request.mimetype or 'nothing'}'.")
 		try:
 			payload = json.loads(request.get_data().decode("utf-8") or "")
-		except (json.JSONDecodeError, UnicodeDecodeError) as error:
+		except (ValueError, RecursionError) as error:
 			return _json_error(flask, 400, f"The body is not valid JSON: {error}")
 
 		try:

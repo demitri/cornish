@@ -245,6 +245,10 @@ def test_output_parses_as_xml_and_has_no_nan():
 	assert "NaN" not in svg and "Infinity" not in svg
 
 
+def test_an_unknown_op_named_with_hyphens_leaves_the_svg_well_formed():
+	ElementTree.fromstring(render_svg(document([{"op": "a---b"}])))
+
+
 def test_clip_ids_of_different_plots_differ():
 	''' Two inline SVGs in one page share an id space. '''
 	wide = document(None, canvas={"gbox": [0, 0, 1, 0.5], "aspect": 0.5},
