@@ -164,6 +164,13 @@ sampling cells, which happens beside the pole of a cylindrical projection. A
 larger `max_order` helps at four times the time per order, and isolated pixels
 there can stay out of reach.
 
+## Latitude-first sky frames (a `DEC`, `RA` header)
+
+AST reports `Negated` for either winding of a polygon there, so membership,
+`toMoc` and overlaps of a footprint are right while `bounds` returns the whole
+sky without an error, `boundingCircle()` and `interiorPointMesh()` raise, and
+`area` is meaningless.
+
 ## Review state
 
 Silent-skip audit clean. Sonnet and Opus rounds closed dry. Codex reviewed

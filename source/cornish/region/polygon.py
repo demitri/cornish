@@ -203,7 +203,8 @@ class ASTPolygon(ASTRegion):
 		# the image's central pixel, which the footprint must contain.
 		# pyast-internal radians end-to-end: this centre never crosses a
 		# constructor/user boundary, so no bridge call is inserted (M20 rule)
-		(a, b) = wcsFrameSet.astObject.tran( [[dims[0]/2], [dims[1]/2]] )
+		# the pixels span 0.5 to dims + 0.5
+		(a, b) = wcsFrameSet.astObject.tran( [[(dims[0] + 1)/2], [(dims[1] + 1)/2]] )
 		center = wcsFrameSet.astObject.norm(np.array([a, b]))
 
 		# ------------------------------------------------------------------

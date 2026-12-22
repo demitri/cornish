@@ -585,6 +585,10 @@ def test_footprint_and_hull_of_a_latitude_first_header(ra):
 	for region in (footprint, hull):
 		assert region.pointInRegion(inside) and not region.pointInRegion(outside)
 		assert region.toMoc(max_order=12).area.to_value(u.deg**2) < 1.0
+	# one pixel wide: the tested centre must not sit on the edge, a member of both sides
+	strip = header.copy()
+	strip["NAXIS1"], strip["CRPIX1"] = 1, 0.5
+	assert not ASTRegion.fromFITSHeader(strip).pointInRegion(outside)
 
 
 def test_moc_from_image_mask_order_wcs_forms_and_values():
