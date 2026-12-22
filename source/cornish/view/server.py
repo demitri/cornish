@@ -77,6 +77,8 @@ STATIC_DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sta
 # Lazy matching resolves the inherent ambiguity in favour of the suffix, which
 # is what `GET /plot/{plot_id}.json` means.
 _PLOT_ROUTE = re.compile(r"^/plot/([A-Za-z0-9._-]{1,64}?)(\.json|\.svg)?$")
+#: POST and DELETE have no suffixes, so the whole segment is the id
+_PLOT_ID_ROUTE = re.compile(r"^/plot/([A-Za-z0-9._-]{1,64})$")
 _VIEW_ROUTE = re.compile(r"^/view/([A-Za-z0-9._-]{1,64})$")
 _EVENTS_ROUTE = re.compile(r"^/events/([A-Za-z0-9._-]{1,64})$")
 _STATIC_ROUTE = re.compile(r"^/static/([A-Za-z0-9._-]{1,64})$")
@@ -191,7 +193,7 @@ class _Handler(BaseHTTPRequestHandler):
 			                      "A bearer token is required: Authorization: Bearer <token>.")
 			return False
 		presented = header[len("Bearer "):].strip()
-		if not secrets.compare_digest(presented, self.server.token):
+		if not secrets.compare_digest(presented.encode("utf-8"), self.server.token.encode("utf-8")):
 			self._send_error_json(HTTPStatus.FORBIDDEN, "The bearer token is not valid.")
 			return False
 		return True
@@ -274,8 +276,8 @@ class _Handler(BaseHTTPRequestHandler):
 	def do_POST(self):
 		self._body_read = False      # the handler serves every request of a connection
 		path = self.path.partition("?")[0]
-		match = _PLOT_ROUTE.match(path)
-		if not match or match.group(2):
+		match = _PLOT_ID_ROUTE.match(path)
+		if not match:
 			self._send_error_json(HTTPStatus.NOT_FOUND, f"No route for POST {path}.")
 			return
 		plot_id = match.group(1)
@@ -300,8 +302,8 @@ class _Handler(BaseHTTPRequestHandler):
 
 	def do_DELETE(self):
 		path = self.path.partition("?")[0]
-		match = _PLOT_ROUTE.match(path)
-		if not match or match.group(2):
+		match = _PLOT_ID_ROUTE.match(path)
+		if not match:
 			self._send_error_json(HTTPStatus.NOT_FOUND, f"No route for DELETE {path}.")
 			return
 		if not self._authorize():

@@ -43,6 +43,9 @@ DOCUMENT_TYPE = "draw_stream"
 #: Legal plot ids and layer ids (§3.1, §3.4).
 ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}\Z")      # "$" would let a newline through
 
+#: characters XML 1.0 cannot carry, escaped or not (lone surrogates included)
+NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
 _VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)$")
 
 _JUST_VERTICAL = "TCBM"
@@ -284,8 +287,8 @@ def _check_canvas(canvas, path: str) -> None:
 		if not isinstance(raw, (list, tuple)) or len(raw) != 4:
 			_fail(f"{path}/gbox", "expected [x1, y1, x2, y2].")
 		gbox = [_require_number(value, f"{path}/gbox/{index}") for index, value in enumerate(raw)]
-		if gbox[2] == gbox[0] or gbox[3] == gbox[1]:
-			_fail(f"{path}/gbox", f"the graphics box must have non-zero extent in both axes; got {gbox}.")
+		if gbox[2] <= gbox[0] or gbox[3] <= gbox[1]:
+			_fail(f"{path}/gbox", f"the graphics box needs x2 > x1 and y2 > y1; got {gbox}.")
 
 	aspect = None
 	if "aspect" in canvas:
@@ -475,18 +478,16 @@ def _check_layer_object(layer, path: str) -> str:
 def _check_serializable(value, path: str) -> None:
 	'''
 	Everything in a body, unknown ops and fields included, is kept and must still
-	come out as canonical JSON in UTF-8: no NaN or infinity, no integer that a
-	JavaScript number cannot hold exactly, no lone surrogate.
+	come out as canonical JSON in UTF-8 and as SVG: no NaN or infinity, no integer
+	that a JavaScript number cannot hold exactly, no character XML cannot carry.
 	'''
 	if isinstance(value, float) and not math.isfinite(value):
 		_fail(path, f"expected a finite number; got {value!r}.")
 	elif isinstance(value, int) and abs(value) > 2 ** 53 - 1:
 		_fail(path, "an integer must be within +/-(2^53 - 1).")
 	elif isinstance(value, str):
-		try:
-			value.encode("utf-8")
-		except UnicodeEncodeError:
-			_fail(path, "the string holds a lone surrogate, which is not text.")
+		if NOT_XML.search(value):
+			_fail(path, "the string holds a control character or a lone surrogate.")
 	elif isinstance(value, dict):
 		for key, item in value.items():
 			_check_serializable(key, path)

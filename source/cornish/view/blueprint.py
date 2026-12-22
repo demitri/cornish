@@ -94,7 +94,8 @@ def flask_blueprint(registry: Optional[PlotRegistry] = None, *,
 			return _json_error(flask, 401,
 			                   "A bearer token is required: Authorization: Bearer <token>.")
 		import secrets
-		if not secrets.compare_digest(header[len("Bearer "):].strip(), token):
+		if not secrets.compare_digest(header[len("Bearer "):].strip().encode("utf-8"),
+		                              token.encode("utf-8")):
 			return _json_error(flask, 403, "The bearer token is not valid.")
 		return None
 

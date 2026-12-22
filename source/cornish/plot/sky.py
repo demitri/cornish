@@ -29,7 +29,7 @@ from ..mapping.frame.frame_set import ASTFrameSet
 from ..region.circle import ASTCircle
 from ..region.region import ASTRegion
 from .cornish import CornishPlot
-from .envelope import (ID_PATTERN, SCHEMA_VERSION, LayerAction, canonical_json,
+from .envelope import (ID_PATTERN, NOT_XML, SCHEMA_VERSION, LayerAction, canonical_json,
                        make_envelope, validate_document)
 from .metrics import FontMetrics
 from .palette import DEFAULT_PALETTE, normalize_colour, normalize_palette_entry
@@ -956,6 +956,8 @@ class SkyPlot(CornishPlot):
 		'''
 		if not isinstance(text, str):
 			raise TypeError(f"'text' must be a str; got {type(text).__name__}.")
+		if NOT_XML.search(text):
+			raise ValueError(f"'text' holds a character an SVG cannot carry: {text!r}.")
 		just = str(just).upper()
 		if len(just) != 2 or just[0] not in "TCBM" or just[1] not in "LCR":
 			raise ValueError(f"'{just}' is not a legal justification (vertical T/C/B/M then "
@@ -1192,6 +1194,9 @@ class SkyPlot(CornishPlot):
 		length_radians = bridge.to_frame_distance(length, frame)
 		if not math.isfinite(length_radians) or length_radians <= 0:
 			raise ValueError(f"'length' must be a positive angle; got {length}.")
+		if length_radians >= math.pi:
+			# the line between two points takes the shorter way round
+			raise ValueError(f"A scale bar must be shorter than 180 degrees; got {length}.")
 
 		field_width = self._field_width()
 		if field_width is not None and length_radians > field_width:
@@ -1256,9 +1261,30 @@ class SkyPlot(CornishPlot):
 			below = np.maximum(low - ends.min(axis=0), 0.0)
 			above = np.maximum(ends.max(axis=0) - high, 0.0)
 			if below.max() <= 1e-9 and above.max() <= 1e-9:
+				if not self._is_in_one_piece(start, finish, ends):
+					raise ValueError("That scale bar would cross the edge of the map; "
+					                 "ask for a shorter one.")
 				return start, finish, midpoint
 			fraction = fraction + (below - above) / size
 		raise ValueError("That scale bar does not fit inside the plot; ask for a shorter one.")
+
+	def _is_in_one_piece(self, start, finish, ends) -> bool:
+		'''
+		Whether the line from *start* to *finish* is drawn whole. On a map that
+		wraps, an end past one edge reappears at the other, inside the plot.
+		'''
+		frame = bridge.current_frame_of(self.astPlot)
+		total = float(frame.distance(start, finish))
+		step = np.linalg.norm(ends[1] - ends[0]) / 100
+		x1, _, x2, _ = self._gbox
+		previous = ends[0]
+		for index in range(1, 101):
+			point = self._gbox_at_sky(frame.offset(start, finish, total * index / 100))
+			# a jump is far longer than a step of the bar, however it is stretched
+			if point is None or np.linalg.norm(point - previous) > max(5 * step, 0.05 * (x2 - x1)):
+				return False
+			previous = point
+		return True
 
 	def _scaleBarEndpoints(self, length_radians: float, fraction=(0.08, 0.08)):
 		'''

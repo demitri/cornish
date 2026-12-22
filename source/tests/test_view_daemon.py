@@ -628,6 +628,11 @@ def test_a_refused_post_does_not_spoil_the_connection(daemon):
 	connection.close()
 
 
+def test_a_plot_id_ending_like_a_suffix_can_be_posted_and_deleted(daemon):
+	assert request(daemon, "POST", "/plot/m31.svg", envelope())[0] == 200
+	assert request(daemon, "DELETE", "/plot/m31.svg", content_type=None)[0] == 200
+
+
 def test_a_large_refused_post_still_learns_why(daemon):
 	assert request(daemon, "POST", "/plot/demo", " " * 4_000_000, token="wrong")[0] == 403
 

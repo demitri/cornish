@@ -145,6 +145,8 @@ def test_validate_envelope_accepts_empty_commands():
 	(envelope(commands=[{"op": "attr", "prim": "text", "size": 0}]), "must be > 0"),
 	(envelope(commands=[{"op": "attr", "prim": "line", "colour": 2 ** 60}]), "2^53"),
 	(envelope(commands=[{"op": "from-the-future", "v": "\ud83d"}]), "surrogate"),
+	(envelope(commands=[{"op": "from-the-future", "v": "a\x00"}]), "control character"),
+	(envelope(canvas={"gbox": [1, 0, 0, 1]}), "x2 > x1"),
 	(envelope(layer={"id": "grid", "action": "replace", "z": 2 ** 60}), "2^53"),
 	(envelope(layer={"id": "grid\n", "action": "replace"}), "not a legal id"),
 ])

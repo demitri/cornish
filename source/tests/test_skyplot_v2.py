@@ -967,6 +967,7 @@ def test_text_inside_the_viewport_stays_silent(plot, caplog):
 	lambda p: p.addText("a", [30, 45], size=math.nan),
 	lambda p: p.addText("a", [30, 45], up=(math.nan, 1)),
 	lambda p: p.addPoints(ra=30, dec=45, size=-1),
+	lambda p: p.addText("a\x0cb", [30, 45]),
 	lambda p: p.addRegionOutline(circle(), width=math.inf),
 ])
 def test_bad_sizes_and_widths_raise(plot, call):
@@ -1029,3 +1030,11 @@ def test_a_wide_field_takes_a_scale_bar():
 	# wider still, the corner is off the sky: that, not the bar's length, is the reason
 	with pytest.raises(ValueError, match="corner"):
 		SkyPlot(extent=circle(radius=80.0), projection="SIN").addScaleBar(5 * u.deg)
+
+
+@pytest.mark.parametrize("length, reason", [(300, "180"), (20, "edge")])
+def test_a_scale_bar_that_would_read_short_on_a_whole_sky_map_is_refused(length, reason):
+	header = {"NAXIS": 2, "NAXIS1": 360, "NAXIS2": 180, "CTYPE1": "RA---CAR", "CTYPE2": "DEC--CAR",
+	          "CRVAL1": 0.0, "CRVAL2": 0.0, "CRPIX1": 180.5, "CRPIX2": 90.5, "CDELT1": -1.0, "CDELT2": 1.0}
+	with pytest.raises(ValueError, match=reason):
+		SkyPlot.fromFITSHeader(header).addScaleBar(length * u.deg)
