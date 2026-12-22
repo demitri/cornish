@@ -121,6 +121,7 @@ INVALID_BODIES = [
 	("bad layer id", envelope(layer={"id": "a b", "action": "replace"})),
 	("bad action", envelope(layer={"id": "grid", "action": "paint"})),
 	("bad plot_id", envelope(plot_id="not a plot id")),
+	("integer no JavaScript number holds", envelope(commands=[{"op": "attr", "prim": "line", "style": 2 ** 60}])),
 	("envelope carrying layers", envelope(layers=[])),
 	("document carrying layer", dict(document(), layer={"id": "grid", "action": "replace"})),
 	("document without canvas", {"cornish_view": "1.0", "type": "draw_stream",

@@ -8,6 +8,7 @@
     { "$ref": "#/$defs/document" }
   ],
   "$defs": {
+    "safeInteger": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
     "version": {
       "type": "string",
       "pattern": "^1\\.[0-9]+$",
@@ -33,7 +34,7 @@
         "font_family": { "type": "string" },
         "palette": { "type": "array", "items": { "type": "string" }, "minItems": 2 },
         "background": { "type": ["string", "null"] },
-        "width": { "type": "integer", "exclusiveMinimum": 0 }
+        "width": { "$ref": "#/$defs/safeInteger", "exclusiveMinimum": 0 }
       },
       "additionalProperties": true
     },
@@ -42,11 +43,11 @@
       "properties": {
         "op": { "const": "attr" },
         "prim": { "enum": ["line", "mark", "text"] },
-        "colour": { "type": ["integer", "string"] },
+        "colour": { "anyOf": [{ "$ref": "#/$defs/safeInteger" }, { "type": "string" }] },
         "width": { "type": "number", "exclusiveMinimum": 0 },
-        "style": { "type": "integer" },
+        "style": { "$ref": "#/$defs/safeInteger" },
         "size": { "type": "number", "exclusiveMinimum": 0 },
-        "font": { "type": "integer" }
+        "font": { "$ref": "#/$defs/safeInteger" }
       },
       "required": ["op", "prim"],
       "additionalProperties": true
@@ -67,7 +68,7 @@
         "op": { "const": "mark" },
         "x": { "type": "array", "items": { "$ref": "#/$defs/finiteNumber" }, "minItems": 1 },
         "y": { "type": "array", "items": { "$ref": "#/$defs/finiteNumber" }, "minItems": 1 },
-        "marker": { "type": "integer" }
+        "marker": { "$ref": "#/$defs/safeInteger" }
       },
       "required": ["op", "x", "y", "marker"],
       "additionalProperties": true
@@ -144,7 +145,7 @@
             "id": { "$ref": "#/$defs/id" },
             "action": { "enum": ["replace", "append", "delete"] },
             "kind": { "type": "string" },
-            "z": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 }
+            "z": { "$ref": "#/$defs/safeInteger" }
           },
           "required": ["id", "action"],
           "additionalProperties": true
@@ -198,7 +199,7 @@
             "properties": {
               "id": { "$ref": "#/$defs/id" },
               "kind": { "type": "string" },
-              "z": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              "z": { "$ref": "#/$defs/safeInteger" },
               "commands": { "$ref": "#/$defs/commands" },
               "action": false
             },

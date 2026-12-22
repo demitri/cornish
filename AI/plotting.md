@@ -50,6 +50,8 @@ layout server-side; no consumer measures text or places labels.
   beyond about 21 degrees) has its pixels enlarged until it fits.
 - **A body the codec accepts must serialize**: `_check_serializable` walks every
   value, so a new field needs no check of its own for that.
+  The codec is stricter than the schema, which cannot say it, about huge
+  integers in number or unknown fields and about lone surrogates.
 - **AST takes a polygon's inside from the order of its vertices.** The outside
   winding outlines everything but the polygon, so in a finite plot the outline
   includes the frame border in the region's colour; in an all-sky plot the two
