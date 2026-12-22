@@ -9,6 +9,7 @@ from typing import Iterable, Union
 import numpy as np
 import astropy
 import astropy.units as u
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from astropy.wcs import WCS
 import starlink.Ast as Ast
@@ -67,6 +68,19 @@ def _order_for(max_order:int, resolution:u.Quantity) -> int:
 			return order
 	raise ValueError(f"'resolution' {resolution} is finer than HEALPix order {_AST_MAX_ORDER}, the finest AST can hold.")
 
+def _check_order_exists(ast_region:Ast.Region):
+	'''
+	With no order given, AST takes the one whose cells are a thousandth of the
+	region's radius, and segfaults when that is finer than it holds.
+	'''
+	radius = ast_region.getregiondisc()[1]
+	if radius == Ast.BAD:
+		return # no disc to take an order from: AST does not crash on these
+	arcsec = bridge.from_frame_distance(radius, ast_region) * 3600.0
+	if 0 < 0.001 * arcsec < 1.2 * Ast.Moc(f"MaxOrder={_AST_MAX_ORDER}").MaxRes:
+		raise ValueError(f"The region (radius {arcsec:.3g} arcsec) is too small for AST to choose an order: "
+		                 "create the MOC with a 'max_order'.")
+
 def _header_values(header) -> dict:
 	''' The keywords and values of a FITS header in any of the forms ASTFITSChannel accepts. '''
 	if isinstance(header, str):
@@ -121,6 +135,8 @@ def _image_frameset(wcs, shape:tuple) -> Ast.FrameSet:
 		raise TypeError(f"'wcs' must be an ASTFrameSet, a FITS header or an astropy WCS (got '{type(wcs).__name__}').")
 	if frameset.Nin != 2 or frameset.Nout != 2 or not bridge.is_sky(frameset):
 		raise NoWCSFound("The WCS does not map two pixel axes to the sky.")
+	if frameset.getframe(Ast.CURRENT).convert(Ast.SkyFrame("System=ICRS")) is None:
+		raise NoWCSFound("AST cannot convert the sky system of this WCS to ICRS.")
 	if astropy_wcs is not None:
 		_check_same_sky(astropy_wcs, frameset, shape)
 	return frameset
@@ -132,6 +148,8 @@ def _check_same_sky(wcs:WCS, frameset:Ast.FrameSet, shape:tuple):
 	'''
 	columns, rows = np.meshgrid(np.linspace(0, shape[1] - 1, 5), np.linspace(0, shape[0] - 1, 5))
 	sky = wcs.pixel_to_world(columns.ravel(), rows.ravel())
+	if not isinstance(sky, SkyCoord):
+		raise ValueError("astropy gives no sky positions for this WCS, so what AST read from it can't be checked.")
 	on_sky = np.isfinite(sky.spherical.lon) & np.isfinite(sky.spherical.lat)
 	if not on_sky.any():
 		raise NoWCSFound("None of the sampled pixels of the mask has a sky position.")
@@ -402,7 +420,10 @@ class ASTMoc(ASTRegion):
 			the image is sampled at
 		:raises ValueError: pixels are selected but none of them is on the sky,
 			some are too small for the sampling cells (give a larger
-			``max_order``), or the WCS has distortion AST does not reproduce
+			``max_order``), the central pixel of the array is off the sky or
+			smaller than AST resolves, the WCS has distortion AST does not
+			reproduce, or ``value`` is left True for a mask holding numbers
+			other than 0 and 1
 
 		The time taken grows with the number of pixels spanned: about a minute
 		per million, whatever ``max_order`` up to the sampling order.
@@ -417,7 +438,7 @@ class ASTMoc(ASTRegion):
 			max_order = as_integer(max_order, "max_order")
 			if not (1 <= max_order <= _AST_MAX_ORDER):
 				raise ValueError(f"'max_order' must be in the range 1..{_AST_MAX_ORDER} (got {max_order}).")
-		if value is True and mask.dtype != bool and not np.isin(mask, (0, 1)).all():
+		if isinstance(value, (bool, np.bool_)) and value and mask.dtype != bool and not np.isin(mask, (0, 1)).all():
 			raise ValueError("The mask is not boolean and holds values other than 0 and 1: "
 			                 "give the pixel 'value' that marks coverage.")
 		is_nan = isinstance(value, (float, np.floating)) and np.isnan(value)
@@ -471,6 +492,8 @@ class ASTMoc(ASTRegion):
 		else:
 			if cells.test("MaxOrder") and cells.MaxOrder == 0:
 				raise ValueError("A region cannot be added to a MOC of order 0 (AST crashes).")
+			if not cells.test("MaxOrder") and bridge.is_sky(ast_region):
+				_check_order_exists(ast_region)
 			# A region is made into cells first: AST's AND of a region that gets no
 			# cell leaves a MOC of one range as it was, not empty
 			operand = Ast.Moc(",".join(f"{name}={cells.get(name)}" for name in ("MaxOrder", "MinOrder")

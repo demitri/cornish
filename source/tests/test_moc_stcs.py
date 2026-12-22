@@ -394,6 +394,16 @@ def test_moc_resolution_and_min_order(circle):
 			ASTMoc(**bad)
 
 
+def test_moc_refuses_a_region_too_small_to_choose_an_order_for():
+	'''AST segfaults on this.'''
+	speck = ASTCircle(center=[30.0, 45.0], radius=1.0 * u.arcsec)
+	with pytest.raises(ValueError):
+		ASTMoc().add(speck)
+	moc = ASTMoc(max_order=21)
+	moc.add(speck)
+	assert moc.pointInRegion([30.0, 45.0])
+
+
 def test_moc_order_zero_refuses_a_region(circle):
 	'''AST segfaults on this; ``max_order`` 0 is refused for the same reason.'''
 	with pytest.raises(ValueError):
@@ -555,6 +565,8 @@ def test_moc_from_image_mask_refuses():
 	for bad_mask, wcs, kwargs, error in (
 			(mask.T, header, {}, ValueError),                    # not the header's shape
 			(mask * np.uint8(255), header, {}, ValueError),      # 0/255 with the default value
+			(mask * np.uint8(255), header, dict(value=np.True_), ValueError),
+			(mask, image_header(ctype=("TLON-TAN", "TLAT-TAN")), {}, NoWCSFound),
 			(mask, image_header(ctype=("RA---SIN", "DEC--SIN"), CRPIX1=1e5), {}, ValueError), # centre off the sky
 			(mask, WCS(header), dict(max_order=28), ValueError),
 			(mask, lookup, {}, ValueError),
