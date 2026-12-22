@@ -131,7 +131,7 @@ def _coerce_array(arr: np.ndarray, naxes: int, parallel_axes: Optional[bool]) ->
 def _skycoord_to_rad(sc: SkyCoord, eff_frame: Ast.Frame) -> np.ndarray:
     '''
     Convert a scalar or 1-D array SkyCoord into a (2, n) radians array in the
-    effective frame's system (§2.3). Always transforms — even a SkyCoord that
+    effective frame's system and axis order (§2.3). Always transforms — even a SkyCoord that
     appears to already be in the target frame — to remove the
     "matched by name but differed by equinox" bug class.
     '''
@@ -144,6 +144,9 @@ def _skycoord_to_rad(sc: SkyCoord, eff_frame: Ast.Frame) -> np.ndarray:
     spherical = converted.spherical
     lon = np.atleast_1d(spherical.lon.rad)
     lat = np.atleast_1d(spherical.lat.rad)
+    # a sky frame made from a DEC/RA header (or permuted) has latitude first
+    if int(eff_frame.get("LatAxis")) == 1:
+        return np.stack([lat, lon])
     return np.stack([lon, lat])
 
 

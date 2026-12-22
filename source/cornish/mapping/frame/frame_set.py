@@ -281,11 +281,13 @@ class ASTFrameSet(ASTFrame):
 		# directions); an unmappable sky destination raises the §2.3 ValueError
 		target = bridge.astropy_frame_for(dst)
 
+		# the destination frame's axis order: latitude may come first
+		lon, lat = int(dst.get("LonAxis")) - 1, int(dst.get("LatAxis")) - 1
 		if isinstance(points, SkyCoord):
 			if points.isscalar:
-				return SkyCoord(out[0] * u.deg, out[1] * u.deg, frame=target)
-			return SkyCoord(out[:, 0] * u.deg, out[:, 1] * u.deg, frame=target)
-		return [SkyCoord(row[0] * u.deg, row[1] * u.deg, frame=target) for row in out]
+				return SkyCoord(out[lon] * u.deg, out[lat] * u.deg, frame=target)
+			return SkyCoord(out[:, lon] * u.deg, out[:, lat] * u.deg, frame=target)
+		return [SkyCoord(row[lon] * u.deg, row[lat] * u.deg, frame=target) for row in out]
 
 	def convertRaDec(self, ra, dec, forward:bool=True):
 		'''

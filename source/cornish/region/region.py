@@ -762,9 +762,13 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 
 		This region must be defined in a sky frame. A MOC has a well-defined area,
 		bounding circle and standard serializations, also for compound regions.
-		AST samples the region from a grid of cells 32 times wider than the
-		finest ones, so a separate piece, or part of one, smaller than such a
-		cell can be missed: see ``min_order`` of :class:`ASTMoc`.
+		A cell belongs to the MOC when its centre is in the region (cells along a
+		part narrower than one cell can be missed), so a region much smaller than
+		a cell may get none. The time grows with the area of the region's
+		bounding box, about a second and 10 MB per million cells of
+		``max_order`` (a 1 degree circle at order 18: 100 s, 750 MB): see
+		``min_order`` of :class:`ASTMoc`. Pieces far apart are quicker added one
+		at a time (:meth:`ASTMoc.fromRegions`).
 
 		:param max_order: HEALPix order of the finest MOC cells (order 10 ≈ 3.4', order 15 ≈ 6.4"); 10 if neither is given
 		:param resolution: instead of ``max_order``, the largest acceptable cell size (an angle)

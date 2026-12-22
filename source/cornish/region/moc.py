@@ -83,6 +83,59 @@ def _check_order_exists(ast_region:Ast.Region):
 		raise ValueError(f"The region (radius {arcsec:.3g} arcsec) is too small for AST to choose an order: "
 		                 "create the MOC with a 'max_order'.")
 
+def _region_cells(ast_region:Ast.Region, like:Ast.Moc) -> Ast.Moc:
+	'''
+	The cells of a region at the order of ``like`` (AST chooses one if it has
+	none).
+
+	AST starts from a grid of cells of order ``MinOrder`` and misses whatever
+	falls between their sample points; its default, ``MaxOrder - 5``, leaves a
+	one degree circle at order 8 empty more often than not. So unless ``like``
+	sets its own, the grid starts one order above the finest cells.
+	'''
+	if like.test("MaxOrder"):
+		order = like.MaxOrder
+	else:
+		probe = Ast.Moc()
+		probe.addregion(ast_region, Ast.OR) # only for the order AST chooses
+		order = probe.MaxOrder
+	options = [f"MaxOrder={order}"]
+	if like.test("MinOrder"):
+		options.append(f"MinOrder={like.MinOrder}")
+	elif order > 0:
+		options.append(f"MinOrder={order - 1}")
+	cells = Ast.Moc(",".join(options))
+	cells.addregion(ast_region, Ast.OR)
+	return cells
+
+def _add_uniq(moc:Ast.Moc, uniq:np.ndarray, order:int):
+	''' Add the cells of a NUNIQ column to ``moc``, of the declared ``order``. '''
+	if int(uniq.min()) < 4:
+		raise ValueError(f"Not a NUNIQ cell number: {int(uniq.min())}.")
+	deepest = (int(uniq.max()).bit_length() - 3) // 2
+	if deepest > order:
+		raise ValueError(f"The file has cells of order {deepest} but declares order {order}.")
+	# an unsigned 32 bit column does not fit int32
+	native = np.int32 if uniq.dtype.itemsize == 4 and uniq.dtype.kind == "i" else np.int64
+	moc.addmocdata(uniq.astype(native), Ast.OR, 0, order)
+
+def _add_ranges(moc:Ast.Moc, values:np.ndarray, order:int):
+	'''
+	Add a RANGE column to ``moc``: rows alternate the first and the one past the
+	last cell of a range, numbered at order 29 whatever the MOC's ``order`` is.
+	'''
+	if len(values) % 2:
+		raise ValueError(f"A RANGE column holds pairs of rows (got {len(values)} rows).")
+	bounds = [int(value) for value in values]
+	starts, ends = bounds[0::2], bounds[1::2]
+	cell = 4**(29 - order)
+	for start, end in zip(starts, ends):
+		if not (0 <= start < end <= 12 * 4**29):
+			raise ValueError(f"Not a range of HEALPix cells: {start} to {end}.")
+		if start % cell or end % cell:
+			raise ValueError(f"The range {start} to {end} is finer than the declared order {order}.")
+	moc.addmocstring(f"{order}/" + " ".join(f"{start // cell}-{end // cell - 1}" for start, end in zip(starts, ends)), 0)
+
 def _header_values(header) -> dict:
 	''' The keywords and values of a FITS header in any of the forms ASTFITSChannel accepts. '''
 	if isinstance(header, str):
@@ -156,11 +209,7 @@ def _check_same_sky(wcs:WCS, frameset:Ast.FrameSet, shape:tuple):
 	if not on_sky.any():
 		raise NoWCSFound("None of the sampled pixels of the mask has a sky position.")
 	# AST's grid coordinates are 1-based; sky -> pixel is the direction it uses
-	# by way of ICRS: the bridge gives (longitude, latitude), which is not the
-	# axis order of a frame set made from a latitude-first header
-	icrs = Ast.SkyFrame("System=ICRS")
-	to_icrs = frameset.getframe(Ast.CURRENT).convert(icrs)
-	grid = frameset.tran(to_icrs.tran(bridge.to_frame_units(sky[on_sky], icrs), False), False)
+	grid = frameset.tran(bridge.to_frame_units(sky[on_sky], frameset), False)
 	error = np.hypot(grid[0] - 1 - columns.ravel()[on_sky], grid[1] - 1 - rows.ravel()[on_sky])
 	if not np.all(error < 0.25): # also refuses AST.BAD and NaN
 		raise ValueError("AST and astropy disagree on where this WCS puts the image "
@@ -267,7 +316,11 @@ class ASTMoc(ASTRegion):
 	:param max_order: HEALPix order of the finest cells used, 1..27
 	:param min_order: HEALPix order of the grid AST starts from when adding a
 		region; a piece of the region smaller than such a cell can be missed.
-		AST's default is ``max_order - 5``. Given only with ``max_order``.
+		The default, ``max_order - 1``, finds every cell whose centre is in the
+		region, except some along parts narrower than one cell. A lower value is
+		faster for large regions at high orders (the time grows with the area of
+		the region's bounding box: about a second and 10 MB per million cells
+		of ``max_order``). Given only with ``max_order``.
 	'''
 	def __init__(self, ast_object:Ast.Moc=None, max_order:int=None, min_order:int=None):
 		if ast_object is not None:
@@ -345,13 +398,13 @@ class ASTMoc(ASTRegion):
 	@classmethod
 	def fromFITS(cls, path_or_hdu:Union[str, os.PathLike, fits.BinTableHDU]) -> ASTMoc:
 		'''
-		Read a spatial MOC from a FITS file or binary table HDU (NUNIQ ordering,
-		MOC 1.x or 2.0). Every cell is kept. A file declaring order 28 or 29,
-		finer than AST holds, gets the order of its deepest cell as ``maxOrder``.
+		Read a spatial MOC from a FITS file or binary table HDU (NUNIQ or RANGE
+		ordering, MOC 1.x or 2.0). Every cell and the declared order are kept.
 
 		:param path_or_hdu: a file name, or an ``astropy.io.fits.BinTableHDU``
-		:raises ValueError: the file is not a spatial NUNIQ MOC in ICRS, its
-			cells are finer than it declares, or finer than order 27
+		:raises ValueError: the file is not a spatial MOC in ICRS, its cells are
+			finer than it declares, or it declares order 28 or 29 (the standard
+			allows them; AST holds at most 27)
 		'''
 		if isinstance(path_or_hdu, (str, os.PathLike)):
 			with fits.open(path_or_hdu) as hdu_list:
@@ -363,44 +416,33 @@ class ASTMoc(ASTRegion):
 			raise TypeError(f"ASTMoc.fromFITS expects a file name or a BinTableHDU (got '{type(path_or_hdu).__name__}').")
 
 		header = path_or_hdu.header
-		for key, wanted, required in (("ORDERING", "NUNIQ", True), ("COORDSYS", "C", False),
-		                              ("MOCDIM", "SPACE", False), ("PIXTYPE", "HEALPIX", False)):
+		for key, wanted, required in (("ORDERING", ("NUNIQ", "RANGE"), True), ("COORDSYS", ("C",), False),
+		                              ("MOCDIM", ("SPACE",), False), ("PIXTYPE", ("HEALPIX",), False)):
 			value = header.get(key)
 			if value is None and not required:
 				continue
-			if str(value).strip().upper() != wanted:
-				raise ValueError(f"Not a spatial MOC this can read: {key}={value!r} (expected '{wanted}').")
+			if str(value).strip().upper() not in wanted:
+				raise ValueError(f"Not a spatial MOC this can read: {key}={value!r} (expected {' or '.join(wanted)}).")
 
 		declared = {header[key] for key in ("MOCORD_S", "MOCORDER") if key in header}
 		if len(declared) != 1:
 			raise ValueError(f"The header must give one MOC order in MOCORD_S or MOCORDER (got {sorted(declared)}).")
-		declared = as_integer(declared.pop(), "MOCORDER")
-		if not (0 <= declared <= 29):
-			raise ValueError(f"The MOC order must be in the range 0..29 (got {declared}).")
+		order = as_integer(declared.pop(), "MOCORDER")
+		if not (0 <= order <= _AST_MAX_ORDER):
+			raise ValueError(f"The file declares MOC order {order}; AST holds orders 0..{_AST_MAX_ORDER} only.")
 
 		if len(path_or_hdu.columns) != 1:
 			raise ValueError(f"A MOC table has one column (got {len(path_or_hdu.columns)}).")
-		uniq = np.asarray(path_or_hdu.data.field(0))
-		if uniq.ndim != 1 or uniq.dtype.kind not in "iu" or uniq.dtype.itemsize not in (4, 8):
-			raise ValueError(f"The MOC column must hold one 32 or 64 bit integer per row (got {uniq.dtype}).")
-
-		deepest = None
-		if len(uniq) > 0:
-			if int(uniq.min()) < 4:
-				raise ValueError(f"Not a NUNIQ cell number: {int(uniq.min())}.")
-			deepest = (int(uniq.max()).bit_length() - 3) // 2
-			if deepest > min(declared, _AST_MAX_ORDER):
-				raise ValueError(f"The file has cells of order {deepest}; it declares order {declared}, "
-				                 f"and AST holds at most order {_AST_MAX_ORDER}.")
-		order = declared
-		if order > _AST_MAX_ORDER:
-			order = _AST_MAX_ORDER if deepest is None else deepest
+		values = np.asarray(path_or_hdu.data.field(0))
+		if values.ndim != 1 or values.dtype.kind not in "iu" or values.dtype.itemsize not in (4, 8):
+			raise ValueError(f"The MOC column must hold one 32 or 64 bit integer per row (got {values.dtype}).")
 
 		moc = Ast.Moc(f"MaxOrder={order}")
-		if len(uniq) > 0:
-			# an unsigned 32 bit column does not fit int32
-			native = np.int32 if uniq.dtype.itemsize == 4 and uniq.dtype.kind == "i" else np.int64
-			moc.addmocdata(uniq.astype(native), Ast.OR, 0, order)
+		if len(values) > 0:
+			if str(header["ORDERING"]).strip().upper() == "RANGE":
+				_add_ranges(moc, values, order)
+			else:
+				_add_uniq(moc, values, order)
 		return cls(ast_object=moc)
 
 	@classmethod
@@ -498,10 +540,8 @@ class ASTMoc(ASTRegion):
 				_check_order_exists(ast_region)
 			# A region is made into cells first: AST's AND of a region that gets no
 			# cell leaves a MOC of one range as it was, not empty
-			operand = Ast.Moc(",".join(f"{name}={cells.get(name)}" for name in ("MaxOrder", "MinOrder")
-			                           if cells.test(name)))
 			try:
-				operand.addregion(ast_region, Ast.OR)
+				operand = _region_cells(ast_region, cells)
 			except Ast.NOSKY as e:
 				raise NotASkyRegion(f"Only regions defined in a sky frame can be added to a MOC (got a region in a '{ast_region.getregionframe().Class}' frame).") from e
 
@@ -573,7 +613,9 @@ class ASTMoc(ASTRegion):
 	@property
 	def minOrder(self) -> int:
 		''' The HEALPix order of the grid AST starts from when adding a region (see the class docstring). '''
-		return int(self.astObject.MinOrder)
+		if self.astObject.test("MinOrder"):
+			return int(self.astObject.MinOrder)
+		return max((self.maxOrder or 0) - 1, 0)
 
 	@property
 	def resolution(self) -> astropy.units.Quantity:

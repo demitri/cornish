@@ -13,7 +13,7 @@ from astropy.coordinates import SkyCoord
 import starlink.Ast as Ast
 
 from cornish import _pyast_bridge as bridge
-from cornish import ASTCircle, ASTSkyFrame, ASTFrame as CornishFrame
+from cornish import ASTCircle, ASTFrameSet, ASTSkyFrame, ASTFrame as CornishFrame
 from cornish.mapping.frame.sky_frame import ASTICRSFrame
 
 
@@ -110,6 +110,24 @@ class TestT1DecisionTable:
 		sc = galactic_equivalent_of_icrs(10.0, 20.0)
 		result = bridge.to_frame_units(sc, frames[kind])
 		np.testing.assert_allclose(result, REF_RAD_SINGLE, atol=1e-10)
+
+	def test_P1_skycoord_latitude_first_frame(self):
+		''' a DEC/RA frame gets (latitude, longitude), and a SkyCoord out of one is not swapped '''
+		frame = Ast.SkyFrame("System=ICRS")
+		frame.permaxes([2, 1])
+		sc = SkyCoord(ra=10 * u.deg, dec=20 * u.deg)
+		np.testing.assert_allclose(bridge.to_frame_units(sc, frame), REF_RAD_SINGLE[::-1], atol=1e-12)
+
+		header = {"NAXIS": 2, "NAXIS1": 100, "NAXIS2": 100, "CTYPE1": "DEC--TAN", "CTYPE2": "RA---TAN",
+		          "CRPIX1": 50.0, "CRPIX2": 50.0, "CRVAL1": 20.0, "CRVAL2": 10.0, "CDELT1": 1e-3, "CDELT2": -1e-3}
+		frameset = ASTFrameSet.fromFITSHeader(header)
+		there = frameset.convertPoints(sc, forward=False)
+		np.testing.assert_allclose(there, [50.0, 50.0], atol=1e-8)
+		back = frameset.convertPoints([50.0, 50.0])
+		np.testing.assert_allclose(back, [20.0, 10.0], atol=1e-8) # bare values stay in axis order
+		pixel = ASTFrameSet.fromFITSHeader(header)
+		pixel.astObject.invert() # sky -> pixel: a SkyCoord in gives a pixel array
+		np.testing.assert_allclose(pixel.convertPoints(sc), [50.0, 50.0], atol=1e-8)
 
 	@pytest.mark.parametrize("kind", SKY_KINDS)
 	def test_P2_array_skycoord(self, frames, kind):

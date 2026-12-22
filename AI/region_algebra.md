@@ -142,10 +142,15 @@ into its children (they are live).
 
 ## MOC limits
 
-`ASTMoc.add` can silently contribute nothing, or only part of a region: AST
-starts from a grid of cells of order `MinOrder` (default `max_order - 5`) and
-misses what falls between their sample points. A one-degree circle at order 8
-is often empty. `min_order=max_order - 1` covers it completely. This is why
+AST starts from a grid of cells of order `MinOrder` and misses what falls
+between their sample points; its default (`max_order - 5`) leaves a one-degree
+circle at order 8 empty more often than not, so `ASTMoc` uses `max_order - 1`
+unless `min_order` is given. A cell then belongs to the MOC when its centre is
+in the region, except that a circle of radius under one cell can get no cell
+and a shape narrower than one cell loses some: `add` says nothing when that
+happens. The time and memory grow with the area of the region's bounding box,
+about a second and 10 MB per million cells of `max_order`, so large regions at
+high orders, and far-apart pieces of one compound, are expensive. This is why
 `boundingCircle()`'s error text does **not** point users at `toMoc()` for
 negated geometry. AST segfaults adding a region to a MOC of order 0, and
 adding one under about 1.1 arcsec in radius to a MOC with no order, both of

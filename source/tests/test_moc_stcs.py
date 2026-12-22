@@ -9,12 +9,12 @@ import numpy as np
 import pytest
 import astropy.units as u
 import starlink.Ast as Ast
-from astropy.coordinates import ICRS
+from astropy.coordinates import ICRS, SkyCoord
 from astropy.io import fits
 from astropy.wcs import WCS, DistortionLookupTable
 from astropy.wcs.utils import proj_plane_pixel_area
 
-from cornish import ASTCircle, ASTFrameSet, ASTMoc, ASTPolygon, ASTRegion, ASTCompoundRegion
+from cornish import ASTCircle, ASTFrameSet, ASTICRSFrame, ASTMoc, ASTPolygon, ASTRegion, ASTCompoundRegion
 from cornish.exc import NoWCSFound, NotASkyRegion
 
 
@@ -279,7 +279,10 @@ def moc_hdu(values, fmt="1J", **cards):
 
 
 @pytest.mark.parametrize("hdu", [
-	moc_hdu([4 * 4**8], ORDERING="RANGE"),
+	moc_hdu([4 * 4**8], fmt="1K", ORDERING="RANGE"),                     # an odd number of rows
+	moc_hdu([0, 4**21 + 1], fmt="1K", ORDERING="RANGE"),                 # finer than declared
+	moc_hdu([4**21, 0], fmt="1K", ORDERING="RANGE"),                     # backwards
+	moc_hdu([4 * 4**8], MOCORDER=29),                                    # AST holds at most 27
 	moc_hdu([4 * 4**8], ORDERING=None),
 	moc_hdu([4 * 4**8], COORDSYS="G"),
 	moc_hdu([4 * 4**8], MOCDIM="TIME.SPACE"),
@@ -289,25 +292,35 @@ def moc_hdu(values, fmt="1J", **cards):
 	moc_hdu([3]),                              # not a NUNIQ number
 	moc_hdu([4 * 4**28], fmt="1K", MOCORDER=29),  # finer than AST holds
 	moc_hdu([1.5e6], fmt="1D"),
-], ids=["range", "no-ordering", "galactic", "stmoc", "no-order", "two-orders",
+], ids=["range-odd", "range-fine", "range-backwards", "order-29", "no-ordering", "galactic", "stmoc", "no-order", "two-orders",
         "too-fine", "bad-uniq", "order-28", "float"])
 def test_moc_from_fits_refuses(hdu):
 	with pytest.raises(ValueError):
 		ASTMoc.fromFITS(hdu)
 
 
-def test_moc_from_fits_order_29_header_keeps_the_cells():
-	'''Survey files declare MOCORDER 29 with much coarser cells.'''
-	uniq = [4 * 4**8 + 17, 4 * 4**8 + 70000]
-	moc = ASTMoc.fromFITS(moc_hdu(uniq, MOCORDER=29))
-	assert moc.maxOrder == 8
-	assert sorted(moc.toFITS().data["UNIQ"]) == uniq
+def test_moc_from_fits_wide_and_empty_columns():
 	# an unsigned 32 bit column, with a cell number beyond the signed range
 	high = 4 * 4**14 + 5
 	unsigned = moc_hdu(np.array([high], dtype=np.uint32), MOCORDER=14)
 	assert ASTMoc.fromFITS(unsigned).toFITS().data["UNIQ"].tolist() == [high]
 	empty = ASTMoc.fromFITS(moc_hdu(np.array([], dtype=np.int32), MOCORDER=12))
 	assert (empty.maxOrder, empty.nCells, empty.area.value) == (12, 0, 0)
+
+
+@pytest.mark.parametrize("ra,dec,radius,order", [
+	(0.0, 10.0, 3.0, 9), (40.0, 90.0, 4.0, 9), (30.0, 45.0, 0.001, 27),
+], ids=["ra0", "north", "order27"])
+def test_moc_range_file_from_mocpy_keeps_every_cell(tmp_path, ra, dec, radius, order):
+	'''RANGE is what mocpy writes by default.'''
+	mocpy = pytest.importorskip("mocpy")
+	reference = cone_moc(mocpy, ra, dec, radius, order)
+	path = tmp_path / "range.fits"
+	reference.save(path, format="fits")
+	assert fits.getheader(path, 1)["ORDERING"] == "RANGE"
+	moc = ASTMoc.fromFITS(path)
+	assert moc.maxOrder == order
+	assert_same_cells(moc, reference)
 
 
 def test_moc_set_operations_agree_with_mocpy():
@@ -373,6 +386,72 @@ def test_negated_moc_describes_the_complement():
 	sampled = ~ASTMoc(max_order=10, min_order=9)
 	sampled.add(ASTMoc(max_order=10))
 	assert sampled.minOrder == 9
+
+
+def centre_cells(order, lon, lat, radius, inside):
+	''' The order ``order`` cells near (lon, lat) whose centres satisfy ``inside`` (unit vectors -> bool). '''
+	astropy_healpix = pytest.importorskip("astropy_healpix")
+	healpix = astropy_healpix.HEALPix(nside=2**order, order="nested")
+	coarse = astropy_healpix.HEALPix(nside=2**max(order - 6, 0), order="nested")
+	cells = coarse.cone_search_lonlat(lon * u.deg, lat * u.deg, radius * u.deg + 2 * coarse.pixel_resolution)
+	children = (healpix.nside // coarse.nside)**2
+	cells = (cells[:, None] * children + np.arange(children)).ravel()
+	centre_lon, centre_lat = healpix.healpix_to_lonlat(cells)
+	return set(cells[inside(unit_vectors(centre_lon.deg, centre_lat.deg))].tolist())
+
+
+def unit_vectors(lon, lat):
+	lon, lat = np.radians(lon), np.radians(lat)
+	return np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)], axis=-1)
+
+
+POSITIONS = [(30.0, 45.0), (31.3, 44.2), (0.0, 0.0), (359.999, 33.0), (12.0, 90.0), (200.0, -90.0), (266.1, -28.9)]
+
+
+@pytest.mark.parametrize("order", [3, 6, 8, 10, 14, 20])
+def test_moc_of_a_circle_is_every_cell_whose_centre_is_inside(order):
+	'''AST's own starting grid leaves small circles empty.'''
+	cell = (41252.96125 / (12 * 4**order))**0.5 # degrees
+	for size in (1, 5, 100):
+		if size * cell > 60:
+			continue
+		for lon, lat in POSITIONS:
+			circle = ASTCircle(center=[lon, lat], radius=size * cell * u.deg)
+			expected = centre_cells(order, lon, lat, size * cell * 1.2,
+			                        lambda v: v @ unit_vectors(lon, lat) >= np.cos(np.radians(size * cell)))
+			assert cell_set(circle.toMoc(max_order=order).cells(), order) == expected, (size, lon, lat)
+	# the same through add(), and with the order AST picks
+	added = ASTMoc(max_order=order)
+	added.add(ASTCircle(center=[31.3, 44.2], radius=cell * u.deg))
+	assert added.nCells > 0 and added.minOrder == order - 1
+
+
+@pytest.mark.parametrize("order", [6, 10, 20])
+def test_moc_of_a_polygon_two_cells_wide_or_more_is_complete(order):
+	cell = (41252.96125 / (12 * 4**order))**0.5
+	random = np.random.default_rng(order)
+	for lon, lat in POSITIONS:
+		for length, width in ((60, 2), (40, 17)):
+			middle = SkyCoord(lon * u.deg, lat * u.deg)
+			turn = random.uniform(0, 2 * np.pi)
+			x = np.array([-1, 1, 1, -1]) * length * cell / 2
+			y = np.array([-1, -1, 1, 1]) * width * cell / 2
+			corners = middle.directional_offset_by((np.arctan2(x, y) + turn) * u.rad, np.hypot(x, y) * u.deg)
+			points = np.column_stack([corners.ra.deg, corners.dec.deg])
+			polygon = ASTPolygon(frame=ASTICRSFrame(), points=points)
+			if not polygon.pointInRegion([lon, lat]):
+				polygon = ASTPolygon(frame=ASTICRSFrame(), points=points[::-1])
+			vertices = unit_vectors(points[:, 0], points[:, 1])
+			sides = np.cross(vertices, np.roll(vertices, -1, axis=0))
+
+			def inside(v):
+				s = v @ sides.T
+				return (np.all(s >= 0, axis=1) | np.all(s <= 0, axis=1)) & (v @ unit_vectors(lon, lat) > 0)
+
+			expected = centre_cells(order, lon, lat, length * cell * 0.7, inside)
+			got = cell_set(polygon.toMoc(max_order=order).cells(), order)
+			# a centre within rounding of an edge may fall either way
+			assert len(got ^ expected) <= 1, (length, width, lon, lat, len(expected - got), len(got - expected))
 
 
 def test_moc_resolution_and_min_order(circle):
