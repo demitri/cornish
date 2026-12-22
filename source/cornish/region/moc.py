@@ -44,7 +44,7 @@ def _plain_cells(moc:Ast.Moc) -> Ast.Moc:
 	'''
 	if not moc.Negated:
 		return moc
-	cells = Ast.Moc(f"MaxOrder={moc.MaxOrder}") if moc.test("MaxOrder") else Ast.Moc()
+	cells = Ast.Moc(",".join(f"{name}={moc.get(name)}" for name in ("MaxOrder", "MinOrder") if moc.test(name)))
 	if moc.MocLength == 0:
 		cells.addmocstring("0/0-11", 0) # addregion ignores the negation of an empty MOC
 	else:
@@ -405,12 +405,13 @@ class ASTMoc(ASTRegion):
 			ast_region = region
 		else:
 			raise TypeError(f"ASTMoc.add: expected an ASTRegion or starlink.Ast.Region (got '{type(region)}').")
+		# materialized first: the complement of an empty MOC with no order is of order 0
+		cells = _plain_cells(self.astObject)
 		if ast_region.Class == "Moc":
 			ast_region = _plain_cells(ast_region)
-		elif self.maxOrder == 0:
+		elif cells.test("MaxOrder") and cells.MaxOrder == 0:
 			raise ValueError("A region cannot be added to a MOC of order 0 (AST crashes).")
-		if self.astObject.Negated:
-			self.astObject = _plain_cells(self.astObject)
+		self.astObject = cells
 		try:
 			self.astObject.addregion(ast_region, operation)
 		except Ast.NOSKY as e:

@@ -339,6 +339,14 @@ def test_negated_moc_describes_the_complement():
 	nothing = ASTMoc(max_order=3)
 	assert (~nothing).area.to_value(u.deg**2) == pytest.approx(41252.96125)
 	assert ASTMoc.fromRegions([~nothing], max_order=3).nCells == 12
+	# the complement of an empty MOC with no order is of order 0: no region may be added
+	everything = ~ASTMoc()
+	with pytest.raises(ValueError):
+		everything.add(ASTCircle(center=[10.0, 20.0], radius=1.0 * u.deg))
+	assert everything.isNegated # a refused add changes nothing
+	sampled = ~ASTMoc(max_order=10, min_order=9)
+	sampled.add(ASTMoc(max_order=10))
+	assert sampled.minOrder == 9
 
 
 def test_moc_resolution_and_min_order(circle):
