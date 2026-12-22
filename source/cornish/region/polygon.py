@@ -147,8 +147,10 @@ class ASTPolygon(ASTRegion):
 		:param maxerr: (fallback path) maximum deviation of the polygon from the true field outline
 		:param maxvert: (fallback path) maximum number of vertices in the returned polygon
 
-		On a latitude-first sky frame (a DEC, RA header) membership and MOC coverage
-		are right, but ``bounds`` and ``boundingCircle()`` can be silently wrong.
+		On a latitude-first sky frame (a DEC, RA header) the polygon's side is
+		checked against points of the image, and a field narrower than about an
+		arcminute may be refused (``ValueError``). ``bounds`` and
+		``boundingCircle()`` can be silently wrong there.
 		``area`` is wrong for image footprints in either axis order.
 		'''
 		if header is None:
@@ -187,6 +189,10 @@ class ASTPolygon(ASTRegion):
 			raise ValueError(f"'maxerr' must be a scalar angular Quantity (got {maxerr!r}).")
 		if not (np.isfinite(maxerr.value) and maxerr.value > 0):
 			raise ValueError(f"'maxerr' must be positive and finite (got {maxerr!r}).")
+
+		sky_frame = wcsFrameSet.astObject.getframe(Ast.CURRENT)
+		if sky_frame.isaskyframe() and int(sky_frame.get("LatAxis")) == 1:
+			return ASTPolygon._fromLatitudeFirstWCS(wcsFrameSet, dims, maxerr, maxvert, _force_fallback)
 
 		# Create a Box describing the extent of the image in pixel coordinates.
 		#
@@ -245,8 +251,8 @@ class ASTPolygon(ASTRegion):
 			# constructor/user boundary, so no bridge call is inserted (M20 rule)
 			probe_sky = wcsFrameSet.astObject.tran(probe_mesh_px, True)
 			values_ok = bool(np.all(np.isfinite(probe_sky)) and not np.any(probe_sky == Ast.BAD))
-			# boundary points are members of the outside too (AST returns that for
-			# a latitude-first header), so the central pixel settles the side
+			# boundary points are members of the outside too, so the central
+			# pixel settles the side
 			if values_ok and fast_path_region.astObject.pointinregion(center) \
 					and all(mapped.pointinregion(probe_sky[:, i]) for i in range(probe_sky.shape[1])):
 				fast_path_region.wcs = wcsFrameSet # SPEC-04 §2
@@ -266,12 +272,10 @@ class ASTPolygon(ASTRegion):
 		#  polygon; unwrap the longitudes onto a continuous branch first
 		#  (SPEC-04 §3.2 discontinuity-awareness). The flat frame is unit-blind,
 		#  so out-of-range longitudes are fine; the final sky polygon normalizes.
-		sky_frame = wcsFrameSet.astObject.getframe(Ast.CURRENT)
-		lon_column = int(sky_frame.get("LonAxis")) - 1 if sky_frame.isaskyframe() else 0
-		lon = mesh_deg[:, lon_column]
+		lon = mesh_deg[:, 0]
 		if lon.max() - lon.min() > 180.0:
 			mesh_deg = mesh_deg.copy()
-			mesh_deg[:, lon_column] = np.where(lon > 180.0, lon - 360.0, lon)
+			mesh_deg[:, 0] = np.where(lon > 180.0, lon - 360.0, lon)
 
 		#  Create a polygon using the vertices in the mesh. This polygon is
 		#  defined in a basic Frame (flat geometry) - not a SkyFrame (spherical
@@ -319,6 +323,55 @@ class ASTPolygon(ASTRegion):
 		return sky_frame_polygon
 
 	@staticmethod
+	def _fromLatitudeFirstWCS(wcsFrameSet:ASTFrameSet, dims, maxerr, maxvert, _force_fallback) -> ASTPolygon:
+		'''
+		:meth:`_fromParsedWCS` for a (latitude, longitude) sky frame. AST's mapped
+		polygons are unreliable in that order (the outside, a lost side, or a
+		"degenerate" refusal), so the footprint is found on a longitude-first copy
+		and its vertices are turned back.
+		'''
+		swapped = wcsFrameSet.astObject.copy()
+		swapped.permaxes([2, 1])
+		footprint = ASTPolygon._fromParsedWCS(ASTFrameSet(ast_object=swapped), dims, maxerr, maxvert, _force_fallback)
+		vertices = np.ascontiguousarray(footprint.astObject.getregionpoints()[::-1])
+
+		# image positions, as fractions of each side, that must be in and out of
+		# it; kept well off the edges, where the region's uncertainty decides
+		within = [(x, y) for x in (0.25, 0.5, 0.75) for y in (0.25, 0.5, 0.75)]
+		beyond = [(x, y) for x in (-1.0, 0.5, 2.0) for y in (-1.0, 0.5, 2.0) if (x, y) != (0.5, 0.5)]
+		inside, outside = (wcsFrameSet.astObject.tran((np.array(points) * dims[:2] + 0.5).T)
+		                   for points in (within, beyond))
+		polygon = ASTPolygon._onLatitudeFirstFrame(wcsFrameSet.astObject.getframe(Ast.CURRENT),
+		                                            vertices, inside, outside)
+		polygon.wcs = wcsFrameSet # SPEC-04 §2
+		return polygon
+
+	@staticmethod
+	def _onLatitudeFirstFrame(sky_frame:Ast.SkyFrame, vertices:np.ndarray, inside:np.ndarray, outside:np.ndarray) -> ASTPolygon:
+		'''
+		The polygon with these ``vertices`` that holds the ``inside`` points and
+		not the ``outside`` ones (all in frame units, (2, n)).
+
+		On a (latitude, longitude) frame AST's idea of a polygon's side is not to
+		be trusted: for some polygons both windings give the outside. So each
+		winding, as it is and negated, is tried against known points.
+
+		:raises ValueError: none of them has the right side
+		'''
+		inside = inside[:, np.all(inside != Ast.BAD, axis=0)]
+		outside = outside[:, np.all(outside != Ast.BAD, axis=0)]
+		for negated in (False, True):
+			for points in (vertices, vertices[:, ::-1]):
+				candidate = Ast.Polygon(sky_frame, np.ascontiguousarray(points))
+				if negated:
+					candidate.negate()
+				if all(candidate.pointinregion(inside[:, i]) for i in range(inside.shape[1])) \
+						and not any(candidate.pointinregion(outside[:, i]) for i in range(outside.shape[1])):
+					return ASTPolygon(ast_object=candidate)
+		raise ValueError("AST cannot make a polygon with the right inside on this latitude-first frame; "
+		                 "use a header or frame with longitude first.")
+
+	@staticmethod
 	def fromPointsOnSkyFrame(frame:ASTSkyFrame=None, points:np.ndarray=None, expand_by:astropy.units.quantity.Quantity=20*u.pix): # astropy.coordinates.BaseRADecFrame
 		'''
 		Create an ``ASTPolygon`` specifically in a sky frame from an array of points.
@@ -347,8 +400,10 @@ class ASTPolygon(ASTRegion):
 
 		:returns: new ``ASTPolygon`` object
 
-		On a latitude-first sky frame (a DEC, RA header) membership and MOC coverage
-		are right, but ``bounds`` and ``boundingCircle()`` can be silently wrong.
+		On a latitude-first sky frame (a DEC, RA header) the polygon's side is
+		checked against points of the image, and a field narrower than about an
+		arcminute may be refused (``ValueError``). ``bounds`` and
+		``boundingCircle()`` can be silently wrong there.
 		``area`` is wrong for image footprints in either axis order.
 		'''
 		if points is None:
@@ -369,8 +424,8 @@ class ASTPolygon(ASTRegion):
 		sky = bridge.current_frame_of(ast_frame, copy=True)
 		latitude_first = int(sky.get("LatAxis")) == 1
 		if latitude_first:
-			sky.permaxes([2, 1])
-			working_frame = sky
+			working_frame = sky.copy()
+			working_frame.permaxes([2, 1])
 			ra_list, dec_list = dec_list, ra_list
 
 		# author: David Berry (any errors are Demitri Muna's)
@@ -536,17 +591,16 @@ class ASTPolygon(ASTRegion):
 				polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, vertices[:, ::-1]))
 			return polygon
 
-		# Back to the given frame's axis order. There AST's Negated flag is no
-		# reliable guide to the side (some polygons report it for both windings),
-		# so ask a point inside the hull: the vertex centroid.
+		# Back to the given frame's axis order, choosing the side by points half
+		# way from the vertex centroid to each vertex, and as far again beyond.
 		x_hull, y_hull = pix_poly.getregionpoints()
-		inside = wcs.tran([[np.mean(x_hull)], [np.mean(y_hull)]], True)[::-1, 0]
-		vertices = np.ascontiguousarray(vertices[::-1])
-		polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, vertices))
-		if not polygon.astObject.pointinregion(inside):
-			polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, np.ascontiguousarray(vertices[:, ::-1])))
-
-		return polygon
+		corners = np.array([x_hull, y_hull])
+		centroid = corners.mean(axis=1, keepdims=True)
+		inside = np.hstack([centroid, centroid + 0.5 * (corners - centroid)])
+		reach = corners - centroid
+		outside = centroid + reach * (2 + 2 * expand_by.to_value(u.pix) / np.hypot(*reach))
+		inside, outside = (wcs.tran(points, True)[::-1] for points in (inside, outside))
+		return ASTPolygon._onLatitudeFirstFrame(sky, vertices[::-1], inside, outside)
 
 
 	def downsize(self, maxerr=None, maxvert=0):

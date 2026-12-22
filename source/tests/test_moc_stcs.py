@@ -572,19 +572,24 @@ def test_moc_from_image_mask(header):
 		assert moc.pointInRegion(wcs.pixel_to_world(i + 0.5 * (i == 90 and j == 100), j)) is covered
 
 
-@pytest.mark.parametrize("ra,angle", [(150.0, 0.0), (0.0, 30.0)], ids=["plain", "ra0-rotated"])
-def test_footprint_and_hull_of_a_latitude_first_header(ra, angle):
+@pytest.mark.parametrize("nx,ny,scale,ra,dec,angle", [
+	(300, 200, 2e-3, 150.0, 20.0, 0.0),
+	(300, 200, 2e-3, 0.0, 20.0, 30.0),
+	# here AST gives the outside for both windings of the polygon
+	(217, 855, 0.004891263504899612, 133.92273232513236, -34.65494227117523, 270.62762227485496),
+], ids=["plain", "ra0-rotated", "both-windings-outside"])
+def test_footprint_and_hull_of_a_latitude_first_header(nx, ny, scale, ra, dec, angle):
 	'''AST's mapped footprint of a DEC/RA header is the sky outside the image.'''
-	header = image_header(ctype=("DEC--TAN", "RA---TAN"), crval=(20.0, ra), angle=angle)
+	header = image_header(nx=nx, ny=ny, scale=scale, ctype=("DEC--TAN", "RA---TAN"), crval=(dec, ra), angle=angle)
 	wcs = WCS(header)
-	inside = wcs.pixel_to_world(150, 100)
-	outside = wcs.pixel_to_world(600, 100)
-	corners = wcs.pixel_to_world([0, 299, 299, 0], [0, 0, 199, 199])
+	inside = wcs.pixel_to_world([0.1 * nx, 0.5 * nx, 0.9 * nx], [0.1 * ny, 0.5 * ny, 0.9 * ny])
+	outside = wcs.pixel_to_world(2 * nx, ny / 2)
+	corners = wcs.pixel_to_world([0, nx - 1, nx - 1, 0], [0, 0, ny - 1, ny - 1])
 	footprint = ASTRegion.fromFITSHeader(header)
 	hull = ASTPolygon.fromPointsOnSkyFrame(frame=footprint.frame(), points=corners)
 	for region in (footprint, hull):
-		assert region.pointInRegion(inside) and not region.pointInRegion(outside)
-		assert region.toMoc(max_order=12).area.to_value(u.deg**2) < 1.0
+		assert all(region.pointInRegion(point) for point in inside) and not region.pointInRegion(outside)
+		assert region.toMoc(max_order=12).area.to_value(u.deg**2) < 1.5 * nx * ny * scale**2 # the hull is expanded
 	# one pixel wide: the tested centre must not sit on the edge, a member of both sides
 	strip = header.copy()
 	strip["NAXIS1"], strip["CRPIX1"] = 1, 0.5

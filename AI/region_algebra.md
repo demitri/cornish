@@ -166,11 +166,14 @@ there can stay out of reach.
 
 ## Latitude-first sky frames (a `DEC`, `RA` header)
 
-AST's `Negated` flag is not a reliable test of a polygon's side there (some
-report it for both windings); membership, `toMoc` and overlaps are right. A
-polygon that reports `Negated` returns the whole sky from `bounds` without an
-error and raises from `boundingCircle()` and `interiorPointMesh()`; one that
-does not can return a `boundingCircle()` about twice too large.
+AST's polygons there are not to be trusted for their side: some give the
+outside for both windings, and `Negated` says nothing reliable. Footprints and
+hulls are therefore built longitude-first and the winding, negated if need be,
+chosen by testing points; one with a side under about an arcminute may be
+refused. A polygon that reports `Negated` returns the whole sky from `bounds`
+without an error and raises from `boundingCircle()` and `interiorPointMesh()`;
+one that does not can return a `boundingCircle()` about twice too large. A
+polygon built directly from points on such a frame gets no such check.
 
 `ASTPolygon.area` is wrong for ordinary image footprints in either axis order
 (a negative value, about -4 pi steradians for an RA-first header).
