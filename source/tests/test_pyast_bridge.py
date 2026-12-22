@@ -104,6 +104,21 @@ class TestT1DecisionTable:
 		with pytest.raises(ValueError):
 			bridge.to_frame_units(sc, frames[kind])
 
+	@pytest.mark.parametrize("system", [
+		"ICRS", "FK5,Equinox=J1975", "FK4,Epoch=J2020", "FK4-NO-E", "GALACTIC", "SUPERGALACTIC",
+		"ECLIPTIC", "ECLIPTIC,Equinox=B1950"])
+	def test_P1g_skycoord_lands_where_ast_puts_it(self, system):
+		''' both directions of the frame map, against AST's own conversion from ICRS '''
+		degrees = np.array([[37.0, 61.0], [149.9, 2.14], [266.4, -28.9], [312.0, -77.0]])
+		frame = Ast.SkyFrame("System=" + system)
+		by_ast = Ast.SkyFrame("System=ICRS").convert(frame).tran(np.deg2rad(degrees.T))
+		sc = SkyCoord(degrees[:, 0] * u.deg, degrees[:, 1] * u.deg, frame="icrs")
+
+		into = bridge.to_frame_units(sc, frame)
+		assert SkyCoord(*into * u.rad).separation(SkyCoord(*by_ast * u.rad)).arcsec.max() < 0.2
+		out_of = SkyCoord(*by_ast * u.rad, frame=bridge.astropy_frame_for(frame))
+		assert out_of.icrs.separation(sc).arcsec.max() < 0.2
+
 	@pytest.mark.parametrize("kind", SKY_KINDS)
 	def test_P1g_galactic_skycoord_honored(self, frames, kind):
 		''' a galactic SkyCoord into an ICRS frame is converted, not assumed '''

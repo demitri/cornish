@@ -396,6 +396,20 @@ def test_post_invalid_document_is_400(daemon, factory, fragment):
 	assert fragment in json.loads(body)["error"]
 
 
+@pytest.mark.parametrize("method, path, host", [
+	("GET", "/plot/demo.json", "attacker.example:{port}"), ("GET", "/events/demo", "127.0.0.1"),
+	("POST", "/plot/demo", "127.0.0.1:1"), ("DELETE", "/plot/demo", "")])
+def test_a_foreign_host_is_refused(daemon, method, path, host):
+	# DNS rebinding: the page's own name resolves to 127.0.0.1, and is what it sends
+	assert request(daemon, "POST", "/plot/demo", envelope())[0] == 200
+	before = daemon.registry.document("demo")
+	body = envelope() if method == "POST" else None
+	status, _, data = request(daemon, method, path, body,
+	                          headers={"Host": host.format(port=daemon.port)})
+	assert status == 403 and b"Host" in data
+	assert daemon.registry.document("demo") == before
+
+
 def test_missing_token_is_401_and_wrong_token_is_403(daemon):
 	status, _, _ = request(daemon, "POST", "/plot/demo", envelope(), token=None)
 	assert status == 401
@@ -510,7 +524,7 @@ def read_sse(server, plot_id, *, expected_events, timeout=10.0):
 	*expected_events* ``event:`` lines have arrived (or the timeout expires).
 	'''
 	connection = socket.create_connection(("127.0.0.1", server.port), timeout=timeout)
-	connection.sendall(f"GET /events/{plot_id} HTTP/1.1\r\nHost: localhost\r\n\r\n".encode("utf-8"))
+	connection.sendall(f"GET /events/{plot_id} HTTP/1.1\r\nHost: localhost:{server.port}\r\n\r\n".encode("utf-8"))
 	connection.settimeout(0.5)
 	text = ""
 	deadline = time.monotonic() + timeout
@@ -640,7 +654,7 @@ def test_a_large_refused_post_still_learns_why(daemon):
 def test_a_dropped_viewer_has_its_connection_closed(daemon):
 	request(daemon, "POST", "/plot/demo", envelope())
 	connection = socket.create_connection(("127.0.0.1", daemon.port), timeout=10)
-	connection.sendall(b"GET /events/demo HTTP/1.1\r\nHost: x\r\n\r\n")
+	connection.sendall(f"GET /events/demo HTTP/1.1\r\nHost: 127.0.0.1:{daemon.port}\r\n\r\n".encode("utf-8"))
 	connection.recv(4096)
 	for subscription in daemon.registry._subscribers["demo"]:
 		subscription.overflowed = True

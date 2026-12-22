@@ -13,7 +13,9 @@ registry through the same helpers.
 
 **Threat model (§5.4), stated rather than discovered.** The socket binds
 127.0.0.1 only, which is NOT the same as single-user on a shared host: any local
-account can connect to the loopback interface. Writes are protected — the token
+account can connect to the loopback interface. A request whose ``Host`` is not
+this loopback address (or ``localhost``) with the served port is refused, so a
+web page cannot read plots by rebinding its own name to 127.0.0.1. Writes are protected — the token
 file is mode 0600, so only the owner can read it — but **reads are open by
 design** (the browser's ``EventSource`` API cannot send an ``Authorization``
 header, so gating SSE on the token would break the viewer). On a multi-user
@@ -129,6 +131,26 @@ class _Handler(BaseHTTPRequestHandler):
 	protocol_version = "HTTP/1.1"
 
 	# -- plumbing --------------------------------------------------------
+
+	def parse_request(self) -> bool:
+		'''
+		Refuse, for every method, a ``Host`` that is not this loopback server:
+		a web page that rebinds its own name to 127.0.0.1 still sends that name.
+		'''
+		if not super().parse_request():
+			return False
+		port = self.server.port
+		allowed = {f"{name}:{port}" for name in (BIND_HOST, "localhost")}
+		if port == 80:       # clients leave the default port out
+			allowed |= {BIND_HOST, "localhost"}
+		hosts = self.headers.get_all("Host", [])
+		if len(hosts) == 1 and hosts[0].strip().lower() in allowed:
+			return True
+		self._body_read = False
+		self.close_connection = True
+		self._send_error_json(HTTPStatus.FORBIDDEN,
+		                      f"The Host header must be {BIND_HOST}:{port} or localhost:{port}.")
+		return False
 
 	@property
 	def registry(self) -> PlotRegistry:

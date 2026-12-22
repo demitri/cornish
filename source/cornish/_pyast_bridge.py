@@ -585,7 +585,9 @@ def astropy_frame_for(frame: FrameLike) -> "astropy.coordinates.BaseCoordinateFr
     if system == "SUPERGALACTIC":
         return astropy.coordinates.Supergalactic()
     if system == "ECLIPTIC":
-        return astropy.coordinates.GeocentricMeanEcliptic(
+        # barycentric, as AST's is a pure rotation of ICRS; astropy's geocentric
+        # ecliptic adds the aberration, ~21 arcsec
+        return astropy.coordinates.BarycentricMeanEcliptic(
             equinox=_ast_year_to_time(eff.get("Equinox")))
     # J2000 is a DISTINCT AST system (mean dynamical equatorial), not an FK5
     # alias — deliberately refused rather than approximated (V4)
