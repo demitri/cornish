@@ -377,6 +377,8 @@ class ASTPolygon(ASTRegion):
 		#  Get the centre and radius of the circle that bounds the points (in
 		#  radians).
 		(centre,radius) = plist.getregiondisc()
+		if radius == 0:
+			raise ValueError("The points are all at one position; they do not enclose an area.")
 
 		#  Determine the number of pixels (M) along each size of the grid that
 		#  will produce pixels equal is size of ACC. If a non-zero value for M
@@ -473,11 +475,16 @@ class ASTPolygon(ASTRegion):
 		repeated = np.all(np.abs(vertices - np.roll(vertices, 1, axis=1)) < 1e-12, axis=0)
 		vertices = vertices[:, ~repeated]
 
-		# The winding decides which side is inside. Reverse the vertices rather
-		# than negating the region: AST's bounds machinery ignores negation. The
-		# centre stays pyast-internal radians end-to-end (M20 rule).
+		if vertices.shape[1] < 3:
+			raise ValueError("The points do not enclose an area (they give fewer than "
+			                 "3 distinct hull vertices).")
+
+		# The winding decides which side is inside, and AST reports the outside
+		# as Negated. Reverse the vertices rather than negating the region: AST's
+		# bounds machinery ignores negation. (The centre of the bounding disc is
+		# no test of the side: it can lie outside the hull.)
 		polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, vertices))
-		if not polygon.astObject.pointinregion(centre):
+		if polygon.isNegated:
 			polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, vertices[:, ::-1]))
 
 		return polygon

@@ -147,8 +147,14 @@ class ASTFITSChannel(ASTChannel):
 				if "card_string" in record:
 					self.addHeader(card=record["card_string"])
 				else:
-					self.addHeader(card=astropy.io.fits.Card(record["name"], record["value"],
-					                                         record.get("comment", "")))
+					card = astropy.io.fits.Card(record["name"], record["value"], record.get("comment", ""))
+					if card.keyword in ("HISTORY", "COMMENT"):
+						# long text comes out as several 80-character cards
+						image = card.image
+						for start in range(0, len(image), 80):
+							self.addHeader(card=image[start:start + 80])
+					else:
+						self.addHeader(card=card)
 
 		#elif isinstance(self.header, dict):
 		#	for keyword in self.header.keys():

@@ -134,7 +134,8 @@ def test_cardForKeyword_returns_the_card_in_any_order():
 
 def test_fitsio_header_built_in_memory_is_read():
 	''' was: KeyError 'card_string' '''
-	header = fitsio.FITSHDR([{"name": "NAXIS", "value": 2}, {"name": "CTYPE1", "value": "RA---TAN"}])
+	header = fitsio.FITSHDR([{"name": "NAXIS", "value": 2}, {"name": "CTYPE1", "value": "RA---TAN"},
+	                         {"name": "HISTORY", "value": "h" * 100}])
 	channel = ASTFITSChannel(header=header)
 	assert channel.valueForKeyword("CTYPE1") == "RA---TAN"
 
@@ -150,3 +151,23 @@ def test_fromPointsOnSkyFrame_triangle_has_usable_bounds():
 	assert np.all(lower < points.min(axis=0)) and np.all(upper > points.max(axis=0))
 	assert np.all(upper - lower < [2.2, 1.7])
 	assert polygon.boundingCircle().radius < 1.3 * u.deg
+
+
+def test_fromPointsOnSkyFrame_disc_centre_outside_hull():
+	''' was: the complement of the hull when the centre of the points' disc lies outside it '''
+	points = np.array([[9.997567, 35.151299], [10.498138, 35.098225],
+	                   [9.828277, 34.759919], [9.727507, 34.898746]])
+	polygon = ASTPolygon.fromPointsOnSkyFrame(frame=ASTICRSFrame(), points=points)
+	assert not polygon.isNegated
+	assert polygon.containsPoint(points.mean(axis=0)) and not polygon.containsPoint([190.0, -35.0])
+
+
+@pytest.mark.parametrize("points", [
+	pytest.param([[30, 0], [31, 0], [32, 0]], id="collinear"),
+	pytest.param([[30, 45], [31, 45], [31, 45]], id="two distinct"),
+	pytest.param([[30, 45], [30, 45], [30, 45]], id="one position"),
+])
+def test_fromPointsOnSkyFrame_without_an_area_raises(points):
+	''' was: a two-vertex "polygon" holding most of the sky, or ZeroDivisionError '''
+	with pytest.raises(ValueError):
+		ASTPolygon.fromPointsOnSkyFrame(frame=ASTICRSFrame(), points=np.array(points, float))
