@@ -141,7 +141,8 @@ def _check_same_sky(wcs:WCS, frameset:Ast.FrameSet, shape:tuple):
 	if not np.all(error < 0.25): # also refuses AST.BAD and NaN
 		raise ValueError("AST and astropy disagree on where this WCS puts the image "
 		                 f"(by up to {np.max(error):.3g} pixels), so the coverage would be misplaced. "
-		                 "Passing the image's FITS header instead avoids astropy's conversion.")
+		                 "If you have confirmed that AST reads the image's FITS header correctly, pass the header instead; "
+		                 "it is not checked against astropy.")
 
 def _add_pixels(moc:Ast.Moc, selected:np.ndarray, frameset:Ast.FrameSet):
 	'''
@@ -206,7 +207,9 @@ def _check_every_pixel_sampled(moc:Ast.Moc, selected:np.ndarray, frameset:Ast.Fr
 		raise ValueError("None of the selected pixels is on the sky.")
 	if missing:
 		raise ValueError(f"{missing} selected pixels are smaller on the sky than the cells the image is "
-		                 f"sampled on (order {moc.MaxOrder}), which would lose them; use a larger 'max_order'.")
+		                 f"sampled on (order {moc.MaxOrder}), which would lose them. A larger 'max_order' samples more "
+		                 "finely, at four times the time per order; isolated pixels beside the pole of an all-sky "
+		                 "cylindrical image can be out of reach.")
 
 @register_region("Moc")
 class ASTMoc(ASTRegion):

@@ -151,6 +151,11 @@ negated geometry. AST segfaults adding a region to a MOC of order 0, which
 `ASTMoc` refuses. `Negated` changes a MOC's containment only, so `ASTMoc`
 materializes the complement before reporting area, cells or serializations.
 
+`fromImageMask` refuses an image with a selected pixel too thin for its
+sampling cells, which happens beside the pole of a cylindrical projection. A
+larger `max_order` helps at four times the time per order, and isolated pixels
+there can stay out of reach.
+
 ## Review state
 
 Silent-skip audit clean. Sonnet and Opus rounds closed dry. Codex reviewed
