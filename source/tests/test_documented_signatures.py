@@ -146,7 +146,7 @@ CASES = {
 	"Moc.fromString": (ASTMoc, lambda t: ASTMoc.fromString("6/2463")),
 	"Moc(max_order,min_order)": (ASTMoc, lambda t: ASTMoc(max_order=12, min_order=8)),
 	"Moc.fromFITS": (ASTMoc, lambda t: ASTMoc.fromFITS(moc_file(t))),
-	"Moc.fromImageMask": (ASTMoc, lambda t: ASTMoc.fromImageMask(np.ones((HEADER["NAXIS2"], HEADER["NAXIS1"]), bool), HEADER, max_order=12)),
+	"Moc.fromImageMask": (ASTMoc, lambda t: ASTMoc.fromImageMask(np.ones((16, 16), bool), dict(HEADER, NAXIS1=16, NAXIS2=16))),
 
 	"ListSink()": (ListSink, lambda t: ListSink()),
 	"ListSource(string)": (ListSource, lambda t: ListSource("a\nb")),

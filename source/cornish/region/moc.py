@@ -140,7 +140,8 @@ def _check_same_sky(wcs:WCS, frameset:Ast.FrameSet, shape:tuple):
 	error = np.hypot(grid[0] - 1 - columns.ravel()[on_sky], grid[1] - 1 - rows.ravel()[on_sky])
 	if not np.all(error < 0.25): # also refuses AST.BAD and NaN
 		raise ValueError("AST and astropy disagree on where this WCS puts the image "
-		                 f"(by up to {np.max(error):.3g} pixels), so the coverage would be misplaced.")
+		                 f"(by up to {np.max(error):.3g} pixels), so the coverage would be misplaced. "
+		                 "Passing the image's FITS header instead avoids astropy's conversion.")
 
 def _add_pixels(moc:Ast.Moc, selected:np.ndarray, frameset:Ast.FrameSet):
 	'''
@@ -165,6 +166,47 @@ def _add_pixels(moc:Ast.Moc, selected:np.ndarray, frameset:Ast.FrameSet):
 			# pyast passes the numpy shape to AST as (first axis, second axis)
 			# of the pixel grid, so the array is handed over shaped (nx, ny)
 			moc.addpixelmask(block.reshape(block.shape[::-1]), Ast.EQ, 1, 0, block_frameset, 0, Ast.OR)
+
+def _check_every_pixel_sampled(moc:Ast.Moc, selected:np.ndarray, frameset:Ast.FrameSet):
+	'''
+	Refuse to lose a selected pixel. The sampling order suits the central pixel;
+	where an image's pixels are much smaller on the sky (near the pole of a
+	cylindrical projection) one can lie between the cell centres. Every selected
+	pixel that is on the sky must have some point of it in ``moc``.
+	'''
+	to_icrs = frameset.getframe(Ast.CURRENT).convert(Ast.SkyFrame("System=ICRS"))
+	rows, columns = np.nonzero(selected)
+	on_sky = 0
+	missing = 0
+	for start in range(0, len(rows), 2**20):
+		row, column = rows[start:start + 2**20], columns[start:start + 2**20]
+		# the centre settles nearly every pixel; the rest are tried on a grid
+		# finer than the smallest cell that could cover part of them
+		offsets = [(0.0, 0.0)] + [(dx, dy) for dx in (-0.4, -0.2, 0.0, 0.2, 0.4)
+		                                  for dy in (-0.4, -0.2, 0.0, 0.2, 0.4) if dx or dy]
+		for number, (dx, dy) in enumerate(offsets):
+			grid = np.array([column + 1 + dx, row + 1 + dy], dtype=float)
+			sky = to_icrs.tran(frameset.tran(grid, True), True)
+			valid = np.all(sky != Ast.BAD, axis=0)
+			if number == 0:
+				on_sky += int(valid.sum())
+				row, column, sky = row[valid], column[valid], sky[:, valid]
+			else:
+				sky = np.where(valid, sky, 0.0)
+			if len(row) == 0:
+				break
+			outside = (moc.tran(sky, True)[0] == Ast.BAD)
+			if number > 0:
+				outside |= ~valid
+			row, column = row[outside], column[outside]
+			if len(row) == 0:
+				break
+		missing += len(row)
+	if on_sky == 0:
+		raise ValueError("None of the selected pixels is on the sky.")
+	if missing:
+		raise ValueError(f"{missing} selected pixels are smaller on the sky than the cells the image is "
+		                 f"sampled on (order {moc.MaxOrder}), which would lose them; use a larger 'max_order'.")
 
 @register_region("Moc")
 class ASTMoc(ASTRegion):
@@ -341,7 +383,8 @@ class ASTMoc(ASTRegion):
 		The image is sampled on HEALPix cells no larger than half the size of its
 		central pixel: such a cell is covered when its centre falls on a selected
 		pixel. A coarser ``max_order`` then keeps every cell that holds a covered
-		one (MOC degradation), so no selected pixel is lost.
+		one (MOC degradation). A selected pixel that no covered cell would reach
+		is an error, never dropped.
 
 		:param mask: 2-D array, indexed (row, column) as astropy returns image data
 		:param wcs: where the image is on the sky: an :class:`ASTFrameSet`, a FITS
@@ -349,8 +392,9 @@ class ASTMoc(ASTRegion):
 		:param value: the pixel value that marks coverage (may be NaN)
 		:param max_order: HEALPix order of the finest cells; by default the order
 			the image is sampled at
-		:raises ValueError: pixels are selected but none of them is on the sky, or
-			the WCS has distortion AST does not reproduce
+		:raises ValueError: pixels are selected but none of them is on the sky,
+			some are too small for the sampling cells (give a larger
+			``max_order``), or the WCS has distortion AST does not reproduce
 
 		The time taken grows with the number of pixels spanned: about a minute
 		per million, whatever ``max_order`` up to the sampling order.
@@ -381,8 +425,8 @@ class ASTMoc(ASTRegion):
 		sample_order = max(order, pixel_order)
 		sampled = Ast.Moc(f"MaxOrder={sample_order},MinOrder={max(sample_order - 1, 0)}")
 		_add_pixels(sampled, selected, frameset)
-		if sampled.MocLength == 0 and selected.any():
-			raise ValueError("None of the selected pixels is on the sky.")
+		if selected.any():
+			_check_every_pixel_sampled(sampled, selected, frameset)
 		moc = Ast.Moc(f"MaxOrder={order}")
 		moc.addregion(sampled, Ast.OR)
 		return cls(ast_object=moc)
@@ -411,11 +455,23 @@ class ASTMoc(ASTRegion):
 			ast_region = _plain_cells(ast_region)
 		elif cells.test("MaxOrder") and cells.MaxOrder == 0:
 			raise ValueError("A region cannot be added to a MOC of order 0 (AST crashes).")
-		self.astObject = cells
+		if operation == Ast.AND and cells.MocLength == 0 and ast_region.Class == "Moc":
+			# AST's AND of a MOC into one with no cells copies the operand
+			if ast_region.test("MaxOrder") and not cells.test("MaxOrder"):
+				cells.MaxOrder = ast_region.MaxOrder
+			self.astObject = cells
+			return
 		try:
-			self.astObject.addregion(ast_region, operation)
+			cells.addregion(ast_region, operation)
 		except Ast.NOSKY as e:
 			raise NotASkyRegion(f"Only regions defined in a sky frame can be added to a MOC (got a region in a '{ast_region.getregionframe().Class}' frame).") from e
+		self.astObject = cells # only now: a refused add leaves this MOC as it was
+
+	def toMoc(self, max_order:int=None, resolution:u.Quantity=None) -> ASTMoc:
+		''' A copy of this MOC; with ``max_order`` or ``resolution``, one at that resolution (rounded out to whole cells). '''
+		if max_order is None and resolution is None:
+			return ASTMoc(ast_object=_plain_cells(self.astObject).copy())
+		return super().toMoc(max_order=max_order, resolution=resolution)
 
 	def union(self, *others:Union[ASTRegion, Ast.Region]) -> ASTMoc:
 		'''

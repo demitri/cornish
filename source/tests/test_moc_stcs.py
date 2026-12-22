@@ -15,7 +15,7 @@ from astropy.wcs import WCS, DistortionLookupTable
 from astropy.wcs.utils import proj_plane_pixel_area
 
 from cornish import ASTCircle, ASTFrameSet, ASTMoc, ASTPolygon, ASTRegion, ASTCompoundRegion
-from cornish.exc import NoWCSFound
+from cornish.exc import NoWCSFound, NotASkyRegion
 
 
 @pytest.fixture
@@ -323,6 +323,12 @@ def test_moc_set_operations_agree_with_mocpy():
 		assert result.maxOrder == 11
 		assert_same_cells(result, reference)
 	assert (a.toString(), b.toString()) == before
+	# nothing intersected with something is nothing (AST alone returns the something)
+	far = ASTMoc.fromString("11/100")
+	empty = a.intersection(far)
+	assert empty.nCells == 0
+	for result in (a.intersection(far, b), empty.intersection(b), empty.subtract(b), ASTMoc().intersection(b)):
+		assert (result.nCells, result.maxOrder) == (0, 11)
 	with pytest.raises(ValueError):
 		a.union()
 
@@ -344,6 +350,9 @@ def test_negated_moc_describes_the_complement():
 	with pytest.raises(ValueError):
 		everything.add(ASTCircle(center=[10.0, 20.0], radius=1.0 * u.deg))
 	assert everything.isNegated # a refused add changes nothing
+	with pytest.raises(NotASkyRegion):
+		(holed := ~moc).add(Ast.Circle(Ast.Frame(2), 1, [50, 50], [10]))
+	assert holed.isNegated
 	sampled = ~ASTMoc(max_order=10, min_order=9)
 	sampled.add(ASTMoc(max_order=10))
 	assert sampled.minOrder == 9
@@ -354,6 +363,9 @@ def test_moc_resolution_and_min_order(circle):
 	assert circle.toMoc(resolution=5 * u.arcmin).maxOrder == 10
 	assert ASTMoc.fromRegion(circle, resolution=412.4 * u.arcsec).maxOrder == 9
 	assert circle.mocString(max_order=8) == circle.toMoc(max_order=8).toString()
+	fine = ASTMoc.fromString("18/12345")
+	assert fine.mocString() == fine.toMoc().toString() == fine.toString()
+	assert fine.toMoc(max_order=17).toString() == "17/3086"
 	assert ASTMoc(max_order=10, min_order=9).minOrder == 9
 	for bad, error in ((dict(max_order=8, resolution=1 * u.deg), ValueError),
 	                   (dict(resolution=1 * u.m), TypeError),
@@ -492,6 +504,19 @@ def test_moc_from_image_mask_blocks_join():
 	mask = np.ones((600, 700), bool)
 	moc = ASTMoc.fromImageMask(mask, header)
 	assert_coverage(moc, true_cells(WCS(header), mask, moc.maxOrder), moc.maxOrder)
+
+
+def test_moc_from_image_mask_keeps_pixels_smaller_than_the_central_one():
+	'''Near the pole of a cylindrical projection pixels are slivers.'''
+	header = fits.Header(list(dict(NAXIS=2, NAXIS1=720, NAXIS2=360, CTYPE1="RA---CAR", CTYPE2="DEC--CAR",
+	                               CRPIX1=360.5, CRPIX2=180.5, CRVAL1=0.0, CRVAL2=0.0,
+	                               CDELT1=-0.5, CDELT2=0.5).items()))
+	mask = np.zeros((360, 720), bool)
+	mask[180, 360] = mask[357, 100] = True
+	with pytest.raises(ValueError, match="max_order"):
+		ASTMoc.fromImageMask(mask, header)
+	moc = ASTMoc.fromImageMask(mask, header, max_order=13)
+	assert moc.pointInRegion(WCS(header).pixel_to_world(100, 357))
 
 
 def test_moc_from_image_mask_all_sky():
