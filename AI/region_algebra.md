@@ -175,6 +175,16 @@ without an error and raises from `boundingCircle()` and `interiorPointMesh()`;
 one that does not can return a `boundingCircle()` about twice too large. A
 polygon built directly from points on such a frame gets no such check.
 
+## Image footprints (`fromFITSHeader`), either axis order
+
+- A longitude-first field with a side of about an arcsecond or less can be
+  silently wrong (the side check above runs on latitude-first frames only).
+- A wide field covers too much sky, silently: AST's four-corner polygon passes
+  the boundary check while its great-circle sides bulge outwards. CAR, 1 degree
+  per pixel, on the equator: 100 x 40 degrees gives 5110 deg2 for 3919, 150 x 60
+  gives 14159 for 8594. At 200 degrees wide it raises.
+- Plain SIN and ZEA headers, and some rotated CAR ones, raise.
+
 `ASTPolygon.area` is wrong for ordinary image footprints in either axis order
 (a negative value, about -4 pi steradians for an RA-first header).
 

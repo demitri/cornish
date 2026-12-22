@@ -151,6 +151,9 @@ class ASTPolygon(ASTRegion):
 		checked against points of the image, and a field narrower than about an
 		arcminute may be refused (``ValueError``). ``bounds`` and
 		``boundingCircle()`` can be silently wrong there.
+		On a longitude-first header, a field with a side of about an arcsecond or
+		less can come out silently wrong, and a field tens of degrees wide covers
+		more sky than the image.
 		``area`` is wrong for image footprints in either axis order.
 		'''
 		if header is None:
@@ -400,10 +403,10 @@ class ASTPolygon(ASTRegion):
 
 		:returns: new ``ASTPolygon`` object
 
-		On a latitude-first sky frame (a DEC, RA header) the polygon's side is
-		checked against points of the image, and a field narrower than about an
-		arcminute may be refused (``ValueError``). ``bounds`` and
-		``boundingCircle()`` can be silently wrong there.
+		On a latitude-first sky frame the polygon's side is checked against points
+		of the hull, and a hull with a side under about an arcminute may be refused
+		(``ValueError``). ``bounds`` and ``boundingCircle()`` can be silently wrong
+		there.
 		``area`` is wrong for image footprints in either axis order.
 		'''
 		if points is None:
