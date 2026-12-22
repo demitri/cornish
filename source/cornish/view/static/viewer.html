@@ -66,7 +66,12 @@ function setStatus(text, className) {
 const view = new CornishView(document.getElementById("plot"));
 const events = new EventSource(`../events/${encodeURIComponent(plotId)}`);
 
-events.addEventListener("open", () => setStatus("waiting for data", "waiting"));
+// a (re)connection starts from nothing: the plot may be gone, and then no
+// snapshot replaces what the page shows
+events.addEventListener("open", () => {
+	view.clear();
+	setStatus("waiting for data", "waiting");
+});
 
 // snapshot-then-deltas: a snapshot always fully replaces what we hold, so an
 // EventSource auto-reconnect mid-stream is always consistent

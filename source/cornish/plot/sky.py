@@ -1273,7 +1273,8 @@ class SkyPlot(CornishPlot):
 		frame = bridge.current_frame_of(frameset)
 		first = float(frame.distance(transformed[:, 0], transformed[:, 1]))
 		second = float(frame.distance(transformed[:, 0], transformed[:, 2]))
-		if not (math.isfinite(first) and math.isfinite(second)) or max(first, second) == 0:
+		if (not (math.isfinite(first) and math.isfinite(second)) or max(first, second) == 0
+		        or Ast.BAD in (first, second)):
 			raise ValueError("The header's pixel scales could not be measured through its own "
 			                 "WCS, so square pixels cannot be confirmed.")
 		if abs(first - second) / max(first, second) > 0.01:
@@ -1312,11 +1313,12 @@ class SkyPlot(CornishPlot):
 		'''
 		if name not in self._layers:
 			raise KeyError(f"No layer '{name}' on this plot; live layers are {sorted(self._layers)}.")
-		del self._layers[name]
 		if self._live is not None:
-			# a viewer must not keep showing a layer this plot no longer has
+			# a viewer must not keep showing a layer this plot no longer has. Sent
+			# first, so that a failed removal can be tried again
 			self._live_post(make_envelope(layer_id=name, action=LayerAction.DELETE,
 			                              plot_id=self._emitted_plot_id()))
+		del self._layers[name]
 
 	def _ordered_layers(self) -> list:
 		''' Layers sorted by (z, creation sequence) — §3.5. '''
@@ -1506,7 +1508,7 @@ class SkyPlot(CornishPlot):
 		from matplotlib import image, patches, pyplot
 
 		from .envelope import ATTR_DEFAULTS
-		from .svg import DASH_PATTERNS, text_rotation
+		from .svg import DASH_PATTERNS, FONT_STYLES, text_rotation
 
 		document = self.document()
 		canvas = document["canvas"]
@@ -1537,7 +1539,11 @@ class SkyPlot(CornishPlot):
 			if isinstance(value, str):
 				return value
 			index = int(value)
-			return palette[index] if 0 <= index < len(palette) else palette[1]
+			if 0 <= index < len(palette):
+				return palette[index]
+			logger.warning("to_matplotlib: colour index %d is outside the %d-entry palette; "
+			               "drawn as foreground.", index, len(palette))
+			return palette[1]
 
 		# the §3.3 marker codes; all outlines but the dot
 		markers = {1: ("o", 0.6), 2: ("+", 1.0), 3: ((6, 2, 0), 1.0), 4: ("o", 1.0), 5: ("x", 1.0),
@@ -1555,11 +1561,15 @@ class SkyPlot(CornishPlot):
 				elif operation == "line":
 					width = max(0.002 * float(state["line"]["width"]) * unit, 0.5)
 					dashes = DASH_PATTERNS.get(int(state["line"]["style"]))
+					if dashes is None:
+						logger.warning("to_matplotlib: unknown line style %r drawn solid.", state["line"]["style"])
 					style = (0, dashes) if dashes else "-"
 					line, = axes.plot(command["x"], command["y"], linestyle=style, linewidth=width,
 					                  color=colour_of(state["line"]["colour"]), zorder=order)
 					line.set_clip_path(gbox)
 				elif operation == "mark":
+					if int(command["marker"]) not in markers:
+						logger.warning("to_matplotlib: unknown marker %r drawn as a dot.", command["marker"])
 					shape, factor = markers.get(int(command["marker"]), markers[6])
 					radius = 0.006 * float(state["mark"]["size"]) * factor
 					colour = colour_of(state["mark"]["colour"])
@@ -1578,7 +1588,12 @@ class SkyPlot(CornishPlot):
 					axes.set_xlim(x1 - margin, x2 + margin)     # imshow resets the limits
 					axes.set_ylim(y1 - margin, y2 + margin)
 				elif operation == "text":
+					font = int(state["text"]["font"])
+					if font not in FONT_STYLES:
+						logger.warning("to_matplotlib: unknown font %r drawn as normal.", font)
+					weight, slant = FONT_STYLES.get(font, FONT_STYLES[1])
 					axes.text(command["x"], command["y"], command["text"],
+					          fontweight=weight, fontstyle=slant,
 					          color=colour_of(state["text"]["colour"]), zorder=order,
 					          fontsize=max(char_height * float(state["text"]["size"]) * unit, 1.0),
 					          rotation=-text_rotation(*command["up"]), rotation_mode="anchor",

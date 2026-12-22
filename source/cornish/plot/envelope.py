@@ -381,6 +381,12 @@ def _check_command(command, path: str) -> None:
 			if isinstance(colour, bool) or not isinstance(colour, (int, str)):
 				_fail(f"{path}/colour", "expected a base-palette index (int) or a CSS colour string; "
 				                        f"got {type(colour).__name__}.")
+			if isinstance(colour, str):
+				# a misspelt colour is painted by no renderer: nothing would show
+				try:
+					normalize_palette_entry(colour)
+				except ValueError as error:
+					_fail(f"{path}/colour", str(error))
 		for key in ("width", "size"):
 			if key in command:
 				_require_number(command[key], f"{path}/{key}")

@@ -70,7 +70,7 @@ def test_width_changes_the_etag(client):
 
 @pytest.mark.parametrize("query", [
 	"ra=abc&dec=45&radius=2", "ra=30&dec=45&radius=0", "ra=30&dec=45&radius=1000",
-	"ra=30&dec=45&radius=2&width=1", "ra=30&dec=45&radius=2&width=99999",
+	"ra=30&dec=45&radius=2&width=1", "ra=30&dec=45&radius=2&width=99999", "dec=45&radius=2",
 ])
 def test_bad_parameters_are_400_never_silently_defaulted(client, query):
 	assert client.get(f"/footprint.svg?{query}").status_code == 400

@@ -309,7 +309,7 @@ class _Handler(BaseHTTPRequestHandler):
 		width = 640
 		if query:
 			from urllib.parse import parse_qs
-			values = parse_qs(query).get("width")
+			values = parse_qs(query, keep_blank_values=True).get("width")
 			if values:
 				try:
 					width = int(values[0])
@@ -531,8 +531,9 @@ def ensure_daemon(*, port: int = DEFAULT_PORT, launch: bool = True) -> tuple:
 	def healthy() -> bool:
 		try:
 			with urllib.request.urlopen(f"{base_url}/healthz", timeout=1.0) as response:
-				return response.status == 200
-		except (urllib.error.URLError, OSError):
+				# another service may hold the port, and must not be sent the token
+				return response.status == 200 and "cornish_view" in json.load(response)
+		except (urllib.error.URLError, OSError, ValueError):
 			return False
 
 	token = read_or_create_token()
@@ -542,9 +543,11 @@ def ensure_daemon(*, port: int = DEFAULT_PORT, launch: bool = True) -> tuple:
 		raise RuntimeError(f"No cornish-view daemon is listening on {base_url} "
 		                   "and launch=False was requested.")
 
-	subprocess.Popen([sys.executable, "-m", "cornish.view", "--port", str(port)],
-	                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-	                 start_new_session=True)
+	# the detached daemon's warnings and tracebacks go to a file beside the token
+	log_path = os.path.join(os.path.dirname(token_path()), "view_daemon.log")
+	with open(log_path, "ab") as log:
+		subprocess.Popen([sys.executable, "-m", "cornish.view", "--port", str(port)],
+		                 stdout=log, stderr=log, start_new_session=True)
 
 	deadline = time.monotonic() + 5.0
 	while time.monotonic() < deadline:
@@ -552,4 +555,4 @@ def ensure_daemon(*, port: int = DEFAULT_PORT, launch: bool = True) -> tuple:
 			return base_url, token
 		time.sleep(0.1)
 	raise RuntimeError(f"A cornish-view daemon was launched but did not answer on {base_url} "
-	                   "within 5 seconds.")
+	                   f"within 5 seconds; see {log_path}.")

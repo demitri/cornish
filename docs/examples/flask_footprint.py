@@ -77,11 +77,11 @@ def footprint():
 	default substituted behind the caller's back.
 	'''
 	try:
-		ra_deg = float(request.args.get("ra", 0.0))
-		dec_deg = float(request.args.get("dec", 0.0))
-		radius_deg = float(request.args.get("radius", 1.0))
+		ra_deg = float(request.args["ra"])
+		dec_deg = float(request.args["dec"])
+		radius_deg = float(request.args["radius"])
 		width = int(request.args.get("width", 640))
-	except ValueError as error:
+	except (KeyError, ValueError) as error:
 		return Response(f"bad parameter: {error}", status=400, mimetype="text/plain")
 
 	if not MINIMUM_RADIUS_DEG <= radius_deg <= MAXIMUM_RADIUS_DEG:

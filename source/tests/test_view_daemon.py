@@ -648,38 +648,26 @@ def test_token_file_is_created_private(tmp_path):
 
 
 @pytest.mark.slow
-def test_ensure_daemon_spawns_and_answers():
-	'''
-	Spawn a real daemon in a subprocess, probe healthz, and shut it down. Marked
-	slow: it starts an interpreter.
-	'''
-	from cornish.view.server import read_or_create_token
+def test_ensure_daemon_spawns_and_answers(monkeypatch, tmp_path):
+	''' ensure_daemon starts a real daemon, which logs beside its token. Slow: a new interpreter. '''
+	from cornish.view.server import ensure_daemon
 
+	monkeypatch.setenv("HOME", str(tmp_path))
+	monkeypatch.setenv("PYTHONPATH", os.pathsep.join(path for path in sys.path if path))
+	started = []
+	popen = subprocess.Popen
+	monkeypatch.setattr(subprocess, "Popen",
+	                    lambda *args, **kwargs: started.append(popen(*args, **kwargs)) or started[-1])
 	port = _free_port()
-	source_directory = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
-	process = subprocess.Popen([sys.executable, "-m", "cornish.view", "--port", str(port)],
-	                           cwd=source_directory,
-	                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 	try:
-		deadline = time.monotonic() + 20
-		healthy = False
-		while time.monotonic() < deadline and not healthy:
-			try:
-				connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
-				connection.request("GET", "/healthz")
-				healthy = connection.getresponse().status == 200
-				connection.close()
-			except OSError:
-				time.sleep(0.2)
-		assert healthy, "the spawned daemon never answered /healthz"
-
-		from cornish.view.server import ensure_daemon
-		base_url, token = ensure_daemon(port=port, launch=False)
+		base_url, token = ensure_daemon(port=port)
 		assert base_url == f"http://127.0.0.1:{port}"
-		assert token == read_or_create_token()
+		assert token == (tmp_path / ".cornish" / "view_token").read_text().strip()
+		assert (tmp_path / ".cornish" / "view_daemon.log").exists()
 	finally:
-		process.terminate()
-		process.wait(timeout=10)
+		for process in started:
+			process.terminate()
+			process.wait(timeout=10)
 
 
 def test_ensure_daemon_without_launch_raises_when_nothing_is_listening():

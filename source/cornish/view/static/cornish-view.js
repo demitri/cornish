@@ -197,12 +197,7 @@ export class CornishView {
 	_applyDocument(body) {
 		if (!body.canvas) throw new EnvelopeFormatError("A document requires a 'canvas'.");
 		if (!Array.isArray(body.layers)) throw new EnvelopeFormatError("'layers' must be an array.");
-		// checked before anything is cleared: a rejected body changes nothing
-		body.layers.forEach((layer) => {
-			if (layer && Array.isArray(layer.commands)) this._checkCommands(layer.commands);
-		});
-		this.clear();
-		this.canvas = body.canvas;
+		// all of it is checked before anything is cleared: a rejected body changes nothing
 		const seen = new Set();
 		body.layers.forEach((layer, index) => {
 			if (!layer || typeof layer.id !== "string") {
@@ -215,6 +210,11 @@ export class CornishView {
 				throw new EnvelopeFormatError(`layers[${index}] needs a 'commands' array.`);
 			}
 			seen.add(layer.id);
+			this._checkCommands(layer.commands);
+		});
+		this.clear();
+		this.canvas = body.canvas;
+		body.layers.forEach((layer) => {
 			this.layers.set(layer.id, {
 				kind: layer.kind,
 				z: layer.z === undefined ? 0 : layer.z,

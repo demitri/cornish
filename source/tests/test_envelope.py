@@ -141,6 +141,7 @@ def test_validate_envelope_accepts_empty_commands():
 	(envelope(commands=[{"x": [0, 1], "y": [0, 1]}]), "'op' is missing"),
 	(envelope(commands="not-an-array"), "expected an array of commands"),
 	(envelope(commands=[{"op": "from-the-future", "v": float("nan")}]), "finite"),
+	(envelope(commands=[{"op": "attr", "prim": "line", "colour": "gren"}]), "colour"),
 ])
 def test_validate_envelope_rejections(doc, fragment):
 	''' Every §7.2 rejection, each with a pointed message. '''
