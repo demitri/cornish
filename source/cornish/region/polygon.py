@@ -327,10 +327,13 @@ class ASTPolygon(ASTRegion):
 
 		:param points: coordinate points, either as a list of coordinate pairs or two parallel ra,dec arrays
 		:param frame: the frame the points lie in, specified as an ``ASTSkyFrame`` object
-		:param expand_by: number of pixels (of 10 arcsec) to extend the polygon beyond the provided points;
-		  the hull is found to that resolution, so with little or no expansion, or for a very thin
-		  set of points, a point on its edge may fall just outside
-		:raises ValueError: the points do not enclose an area
+		:param expand_by: number of pixels (of 10 arcsec) by which each hull vertex is moved away from the centroid
+		:raises ValueError: the points enclose no area at the 10 arcsec resolution of the grid
+		  on which the hull is found, or span a hemisphere or more
+
+		The hull is found on that grid, so an input point on its edge can fall a few arcsec
+		outside the result, even with the default expansion. Points along an oblique great
+		circle may give a thin sliver rather than an error.
 		:returns: new ``ASTPolygon`` object
 		'''
 		if points is None:
@@ -360,9 +363,8 @@ class ASTPolygon(ASTRegion):
 		#  position. The astConvex method is then used to determine the shortest
 		#  polygon that encloses all pixels that have value 1 in the array.
 		#
-		#  This polygon is then modified by moving each vertex 20 pixels radially
-		#  away from the centre of the bounding disc used to define the extent of
-		#  the pixel grid.
+		#  This polygon is then modified by moving each vertex `expand_by` pixels
+		#  radially away from the centroid of the vertices.
 		#
 		#  Finally, the resulting polygon is mapping from pixel coordinates to
 		#  (RA,Dec).
@@ -490,8 +492,8 @@ class ASTPolygon(ASTRegion):
 		vertices = vertices[:, ~repeated]
 
 		if vertices.shape[1] < 3:
-			raise ValueError("The points do not enclose an area (they give fewer than "
-			                 "3 distinct hull vertices).")
+			raise ValueError("The points do not enclose an area at the 10 arcsec grid resolution "
+			                 "(they give fewer than 3 distinct hull vertices).")
 
 		# The winding decides which side is inside, and AST reports the outside
 		# as Negated. Reverse the vertices rather than negating the region: AST's

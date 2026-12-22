@@ -148,7 +148,7 @@ class ASTFITSChannel(ASTChannel):
 					self.addHeader(card=record["card_string"])
 				else:
 					card = astropy.io.fits.Card(record["name"], record["value"], record.get("comment", ""))
-					if card.keyword in ("HISTORY", "COMMENT"):
+					if card.keyword in ("HISTORY", "COMMENT", ""):
 						# long text comes out as several 80-character cards
 						image = card.image
 						for start in range(0, len(image), 80):
@@ -185,7 +185,7 @@ class ASTFITSChannel(ASTChannel):
 		Get FITS card for given keyword.
 
 		:returns: the 80-character card
-		:raises KeyError: no card has this keyword
+		:raises KeyError: no card has this keyword (reading :attr:`frameSet` removes the WCS cards)
 		'''
 		if keyword is None:
 			raise ValueError("A keyword must be specified.")

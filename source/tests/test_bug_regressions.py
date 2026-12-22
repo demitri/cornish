@@ -135,7 +135,7 @@ def test_cardForKeyword_returns_the_card_in_any_order():
 def test_fitsio_header_built_in_memory_is_read():
 	''' was: KeyError 'card_string' '''
 	header = fitsio.FITSHDR([{"name": "NAXIS", "value": 2}, {"name": "CTYPE1", "value": "RA---TAN"},
-	                         {"name": "HISTORY", "value": "h" * 100}])
+	                         {"name": "HISTORY", "value": "h" * 100}, {"name": "", "value": "b" * 100}])
 	channel = ASTFITSChannel(header=header)
 	assert channel.valueForKeyword("CTYPE1") == "RA---TAN"
 
