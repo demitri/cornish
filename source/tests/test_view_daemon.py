@@ -606,6 +606,41 @@ def test_a_rejected_envelope_changes_nothing():
 	assert registry.document("demo") == before
 
 
+def test_append_leaves_queued_snapshots_alone():
+	registry = PlotRegistry()
+	registry.apply("demo", envelope(commands=[LINE]))
+	before = registry.document("demo")
+	registry.apply("demo", envelope(layer={"id": "grid", "action": "append"}, commands=[LINE]))
+	assert before["layers"][0]["commands"] == [LINE]
+
+
+def test_a_refused_post_does_not_spoil_the_connection(daemon):
+	connection = http.client.HTTPConnection("127.0.0.1", daemon.port, timeout=5)
+	body = json.dumps(envelope())
+	for authorization, expected in ((None, 401), (f"Bearer {TOKEN}", 200)):
+		headers = {"Content-Type": "application/json"}
+		if authorization:
+			headers["Authorization"] = authorization
+		connection.request("POST", "/plot/demo", body, headers)
+		response = connection.getresponse()
+		response.read()
+		assert response.status == expected
+	connection.close()
+
+
+def test_a_dropped_viewer_has_its_connection_closed(daemon):
+	request(daemon, "POST", "/plot/demo", envelope())
+	connection = socket.create_connection(("127.0.0.1", daemon.port), timeout=10)
+	connection.sendall(b"GET /events/demo HTTP/1.1\r\nHost: x\r\n\r\n")
+	connection.recv(4096)
+	for subscription in daemon.registry._subscribers["demo"]:
+		subscription.overflowed = True
+	while chunk := connection.recv(4096):     # a time-out here is the failure
+		pass
+	assert chunk == b""
+	connection.close()
+
+
 def test_serve_without_a_token_still_requires_one(monkeypatch):
 	monkeypatch.setattr("cornish.view.server.read_or_create_token", lambda *a: TOKEN)
 	server = serve(PlotRegistry(), port=0)

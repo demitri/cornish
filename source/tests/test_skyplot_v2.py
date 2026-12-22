@@ -927,6 +927,8 @@ def test_to_matplotlib_replays_the_document(plot):
 	plot.addImage(np.arange(10000.0).reshape(100, 100))
 	plot.grid(style=LineStyle.DASHED)
 	figure = plot.to_matplotlib()
+	SkyPlot(extent=circle(), background="transparent",
+	        palette=["transparent", "rgb(0 0 0 / 50%)", "rgba(255,0,0,1)"]).to_matplotlib()
 	axes = figure.axes[0]
 	assert len(axes.images) == 1
 	assert "+" in [line.get_marker() for line in axes.lines]
@@ -958,3 +960,69 @@ def test_text_inside_the_viewport_stays_silent(plot, caplog):
 	with caplog.at_level(logging.WARNING, logger="cornish"):
 		plot.addText("M51", [30.0, 45.0], name="near")
 	assert not [record for record in caplog.records if "outside the gbox" in record.getMessage()]
+
+
+@pytest.mark.parametrize("call", [
+	lambda p: p.addText("a", [30, 45], size=-1),
+	lambda p: p.addText("a", [30, 45], size=math.nan),
+	lambda p: p.addText("a", [30, 45], up=(math.nan, 1)),
+	lambda p: p.addPoints(ra=30, dec=45, size=-1),
+	lambda p: p.addRegionOutline(circle(), width=math.inf),
+])
+def test_bad_sizes_and_widths_raise(plot, call):
+	with pytest.raises(ValueError):
+		call(plot)
+
+
+def test_an_error_inside_a_drawing_callback_leaves_later_plots_styled(monkeypatch):
+	''' An exception unwinding through AST silently strips colour and width from every later plot. '''
+	def attributes(plot):
+		plot.addRegionOutline(circle(radius=1.0), colour="red", name="r")
+		return [c for layer in plot.document()["layers"] if layer["id"] == "r"
+		        for c in layer["commands"] if c["op"] == "attr"]
+
+	expected = attributes(SkyPlot(extent=circle()))
+	broken = SkyPlot(extent=circle())
+
+	def fail(*arguments):
+		raise RuntimeError("metrics failed")
+
+	monkeypatch.setattr(broken._grf.metrics, "extents", fail)
+	with pytest.raises(RuntimeError, match="metrics failed"):
+		broken.addText("a", [30, 45])
+	assert attributes(SkyPlot(extent=circle())) == expected
+
+
+@pytest.mark.parametrize("radius", [2.0, 22.0, 60.0])
+def test_the_whole_extent_is_inside_the_plot(radius):
+	plot = SkyPlot(extent=circle(radius=radius), grid=False)
+	plot.addRegionOutline(circle(radius=radius), name="rim")
+	lines = [c for c in plot.document()["layers"][0]["commands"] if c["op"] == "line"]
+	x = np.concatenate([c["x"] for c in lines])
+	y = np.concatenate([c["y"] for c in lines])
+	assert 0.0 < x.min() and x.max() < 1.0 and 0.0 < y.min() and y.max() < 1.0
+
+
+def test_masked_pixels_are_not_drawn_as_data(plot):
+	data = np.ma.masked_array(np.zeros((100, 100)), mask=False)
+	data[0, 0], data.mask[0, 0] = 1e9, True
+	plot.addImage(data, name="masked")
+	plain = np.zeros((100, 100))
+	plain[0, 0] = math.nan
+	plot.addImage(plain, name="nan")
+	commands = {layer["id"]: layer["commands"] for layer in plot.document()["layers"]}
+	assert commands["masked"] == commands["nan"]
+
+
+@pytest.mark.parametrize("header", [
+	dict(SQUARE_HEADER, NAXIS=3, NAXIS3=1, CTYPE3="FREQ"),
+	dict(SQUARE_HEADER, CTYPE1="LINEAR", CTYPE2="LINEAR"),
+], ids=["cube", "linear"])
+def test_from_fits_header_refuses_what_is_not_a_sky_image(header):
+	with pytest.raises(ValueError, match="axes|sky"):
+		SkyPlot.fromFITSHeader(header)
+
+
+def test_a_wide_field_takes_a_scale_bar():
+	plot = SkyPlot(extent=circle(radius=30.0), projection="SIN")
+	assert plot.addScaleBar(5 * u.deg) == "scalebar"

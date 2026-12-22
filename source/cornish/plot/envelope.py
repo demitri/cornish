@@ -41,7 +41,7 @@ SCHEMA_MAJOR = 1
 DOCUMENT_TYPE = "draw_stream"
 
 #: Legal plot ids and layer ids (§3.1, §3.4).
-ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}\Z")      # "$" would let a newline through
 
 _VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)$")
 
@@ -237,6 +237,13 @@ def _require_int(value, path: str) -> int:
 	return value
 
 
+def _require_z(value, path: str) -> int:
+	''' An integer the canonical JSON (a JavaScript number) can hold exactly. '''
+	if abs(_require_int(value, path)) > 2 ** 53 - 1:
+		_fail(path, f"must be within +/-(2^53 - 1); got {value}.")
+	return value
+
+
 def _require_string(value, path: str) -> str:
 	if not isinstance(value, str):
 		_fail(path, f"expected a string; got {type(value).__name__}.")
@@ -388,8 +395,8 @@ def _check_command(command, path: str) -> None:
 				except ValueError as error:
 					_fail(f"{path}/colour", str(error))
 		for key in ("width", "size"):
-			if key in command:
-				_require_number(command[key], f"{path}/{key}")
+			if key in command and _require_number(command[key], f"{path}/{key}") <= 0:
+				_fail(f"{path}/{key}", f"must be > 0; got {command[key]!r}.")
 		for key in ("style", "font"):
 			if key in command:
 				_require_int(command[key], f"{path}/{key}")
@@ -464,7 +471,7 @@ def _check_layer_object(layer, path: str) -> str:
 	if "kind" in layer:
 		_require_string(layer["kind"], f"{path}/kind")
 	if "z" in layer:
-		_require_int(layer["z"], f"{path}/z")
+		_require_z(layer["z"], f"{path}/z")
 	return action
 
 
@@ -578,7 +585,7 @@ def validate_document(doc: dict) -> None:
 		if "kind" in layer:
 			_require_string(layer["kind"], f"{path}/kind")
 		if "z" in layer:
-			_require_int(layer["z"], f"{path}/z")
+			_require_z(layer["z"], f"{path}/z")
 		if "action" in layer:
 			_fail(f"{path}/action", "a document's layers carry content, not actions — "
 			                        "'action' belongs to an envelope's 'layer' object.")

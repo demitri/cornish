@@ -250,7 +250,8 @@ class PlotRegistry:
 				raise EnvelopeError(f"/layer/kind: '{layer_spec['kind']}' does not match the "
 				                    f"stored kind ('{existing['kind']}') for layer '{layer_id}'; "
 				                    "on append it must be absent or equal.")
-			existing["commands"].extend(commands)
+			# a new list: queued snapshots and earlier documents hold the old one
+			existing["commands"] = existing["commands"] + list(commands)
 			return
 
 		# replace: create, or overwrite content/kind/z while RETAINING the

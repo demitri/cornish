@@ -142,6 +142,51 @@ def _validate_common_parameters(*, char_height: float, margin: float, width: int
 	return char_height, margin, width, palette, background
 
 
+class _ShieldedGrf:
+	'''
+	What ``Ast.Plot`` is given: the recorder, with no exception allowed to unwind
+	through AST. One that does leaves AST's attribute nesting unbalanced, and
+	every later plot in the process is silently drawn without colour, width,
+	style or size. The first error is kept here and raised once AST has returned.
+	'''
+
+	#: what AST is answered with after an error; the drawing is then discarded
+	_ANSWERS = {"TxExt": (0.0,) * 8, "Qch": (1.0, 1.0), "Scales": (1.0, 1.0),
+	            "Attr": 1.0, "Cap": 0, "ColToInt": -1}
+
+	def __init__(self, recorder) -> None:
+		self.recorder = recorder
+		self.error = None
+		for name in ("Line", "Mark", "Text", "TxExt", "Qch", "Scales", "Attr", "Cap",
+		             "BBuf", "EBuf", "Flush", "ColToInt", "IntToCol"):
+			setattr(self, name, self._shield(name))
+
+	def _shield(self, name: str):
+		method = getattr(self.recorder, name)
+
+		def call(*arguments):
+			try:
+				return method(*arguments)
+			except BaseException as error:      # kept, and raised by raise_pending()
+				self.error = self.error or error
+				return self._ANSWERS.get(name)
+		return call
+
+	def raise_pending(self) -> None:
+		error, self.error = self.error, None
+		if error is not None:
+			self.recorder.take_commands()
+			raise error
+
+
+def _positive(value, name: str) -> float:
+	''' A drawing size or width: finite and above zero, or AST would draw something else. '''
+	number = float(value)
+	if not math.isfinite(number) or number <= 0:
+		raise ValueError(f"'{name}' must be a positive finite number; got {value!r}.")
+	return number
+
+
 class SkyPlot(CornishPlot):
 	'''
 	A sky plot that records its own drawing as a replayable command stream.
@@ -331,7 +376,32 @@ class SkyPlot(CornishPlot):
 		cards.update(extra)
 		if rotation_deg != 0:
 			cards["CROTA2"] = rotation_deg
+		self._widen_to_fit(cards, centre, radius_deg, projection, display_system)
 		return cards, effective_aspect, (naxis1, naxis2)
+
+	def _widen_to_fit(self, cards, centre, radius_deg, projection, display_system) -> None:
+		'''
+		``2.1 r`` across the shorter side holds a circle of radius r only while
+		the projection's scale stays near its central one (gnomonic: up to about
+		21 degrees). Where the circle would be cut off, the pixels are enlarged
+		by what AST's own projection of it needs.
+		'''
+		frameset = self._frameset_from_cards(
+			cards, f"projection '{projection}' / system {display_system}").astObject
+		sky = frameset.getframe(Ast.CURRENT)
+		middle = bridge.to_frame_units(np.array(centre), sky, squeeze=True)
+		radius = bridge.to_frame_distance(radius_deg * u.deg, sky)
+		rim = np.array([sky.offset2(middle, angle, radius)[1]
+		                for angle in np.linspace(0.0, 2 * math.pi, 73)]).T
+		pixels = frameset.tran(rim, False)
+		if not np.all(np.isfinite(pixels) & (pixels != Ast.BAD)):
+			raise ValueError(f"The '{projection}' projection cannot show the whole of an extent of "
+			                 f"radius {radius_deg} deg; use all_sky=True or another projection.")
+		reach = max(np.abs(pixels[axis] - cards[f"CRPIX{axis + 1}"]).max() / (cards[f"NAXIS{axis + 1}"] / 2)
+		            for axis in (0, 1))
+		if reach > 1.0:
+			cards["CDELT1"] *= 1.05 * reach
+			cards["CDELT2"] *= 1.05 * reach
 
 	def _all_sky_header(self, *, center, projection, system, aspect, rotation_deg):
 		''' The §2.2 all-sky header: a fixed 200x100 grid, aspect exactly 0.5. '''
@@ -453,7 +523,9 @@ class SkyPlot(CornishPlot):
 		])
 		# every argument positional: pyast constructors silently swallow kwargs,
 		# and the options string is the 5th positional (D15 comment convention)
-		self.astPlot = Ast.Plot(self._frameset.astObject, self._gbox, bbox, self._grf, options)
+		self._shielded = _ShieldedGrf(self._grf)
+		self.astPlot = Ast.Plot(self._frameset.astObject, self._gbox, bbox, self._shielded, options)
+		self._shielded.raise_pending()
 
 		self._layers = {}
 		self._layer_sequence = 0
@@ -559,7 +631,10 @@ class SkyPlot(CornishPlot):
 		live-mode's one-envelope-per-call POST atomic.
 		'''
 		self._grf.take_commands()           # discard anything left over; a layer starts clean
-		draw()
+		try:
+			draw()
+		finally:
+			self._shielded.raise_pending()
 		commands = self._grf.take_commands()
 		self._warn_if_text_escapes_the_viewport(layer_id, commands)
 
@@ -737,7 +812,7 @@ class SkyPlot(CornishPlot):
 			"Grid": 1,
 			"Colour(Grid)": resolved,
 			"Style(Grid)": self._line_style(style),
-			"Width(Grid)": float(width),
+			"Width(Grid)": _positive(width, "width"),
 		}
 		return self._capture(self._next_layer_id("grid", None), "grid",
 		                     lambda: self._set_around(settings, self.astPlot.grid))
@@ -764,7 +839,7 @@ class SkyPlot(CornishPlot):
 		settings = {
 			"Colour(Border)": resolved,
 			"Style(Border)": self._line_style(style),
-			"Width(Border)": float(width),
+			"Width(Border)": _positive(width, "width"),
 		}
 		layer_id = self._next_layer_id("region", name)
 		return self._capture(layer_id, "region",
@@ -787,7 +862,7 @@ class SkyPlot(CornishPlot):
 		settings = {
 			"Colour(Border)": resolved,
 			"Style(Border)": self._line_style(style),
-			"Width(Border)": float(width),
+			"Width(Border)": _positive(width, "width"),
 		}
 		layer_id = self._next_layer_id("moc", name)
 		return self._capture(layer_id, "moc",
@@ -844,7 +919,7 @@ class SkyPlot(CornishPlot):
 		if coordinates.ndim == 1:
 			coordinates = coordinates.reshape(2, 1)
 
-		settings = {"Colour(Markers)": resolved, "Size(Markers)": float(size)}
+		settings = {"Colour(Markers)": resolved, "Size(Markers)": _positive(size, "size")}
 		layer_id = self._next_layer_id("points", name)
 		# ONE mark() call with the (2, n) array — not one call per point
 		return self._capture(layer_id, "points",
@@ -884,8 +959,9 @@ class SkyPlot(CornishPlot):
 			raise ValueError(f"'{just}' is not a legal justification (vertical T/C/B/M then "
 			                 "horizontal L/C/R).")
 		up_vector = [float(value) for value in up]
-		if len(up_vector) != 2 or (up_vector[0] == 0 and up_vector[1] == 0):
-			raise ValueError(f"'up' must be a non-zero 2-vector; got {up!r}.")
+		if (len(up_vector) != 2 or not all(math.isfinite(value) for value in up_vector)
+		        or up_vector == [0.0, 0.0]):
+			raise ValueError(f"'up' must be a finite non-zero 2-vector; got {up!r}.")
 
 		font_code = int(FontStyle.NORMAL if font is None else font)
 		if font_code not in tuple(int(member) for member in FontStyle):
@@ -894,7 +970,7 @@ class SkyPlot(CornishPlot):
 
 		coordinates = bridge.to_frame_units(position, self.astPlot, squeeze=True)
 		resolved = self._resolve_colour(colour, color, FOREGROUND_COLOUR)
-		settings = {"Colour(Strings)": resolved, "Size(Strings)": float(size),
+		settings = {"Colour(Strings)": resolved, "Size(Strings)": _positive(size, "size"),
 		            "Font(Strings)": font_code}
 		layer_id = self._next_layer_id("text", name)
 		return self._capture(
@@ -918,6 +994,8 @@ class SkyPlot(CornishPlot):
 		The input follows the FITS/bbox convention (row 0 = bottom).
 		'''
 		values = np.asarray(data)
+		if np.ma.isMaskedArray(data):       # a masked pixel is no data, not its hidden value
+			values = np.ma.filled(data.astype(float), np.nan)
 		expected = (self._naxis2, self._naxis1)
 		if values.shape != expected:
 			raise ValueError(
@@ -1113,7 +1191,8 @@ class SkyPlot(CornishPlot):
 		if not math.isfinite(length_radians) or length_radians <= 0:
 			raise ValueError(f"'length' must be a positive angle; got {length}.")
 
-		field_width = self._gbox_span_to_radians(self._gbox[2] - self._gbox[0])
+		half = 0.499 * (self._gbox[2] - self._gbox[0])     # just inside an all-sky edge
+		field_width = self._gbox_span_to_radians(-half) + self._gbox_span_to_radians(half)
 		if length_radians > field_width:
 			raise ValueError(f"A {length} bar is longer than the plotted field "
 			                 f"({field_width * 180 / math.pi:.4g} deg across).")
@@ -1233,6 +1312,9 @@ class SkyPlot(CornishPlot):
 
 		channel = ASTFITSChannel(header=header)
 		dimensions = channel.dimensions        # raises IncompleteHeader when NAXIS/NAXISn missing
+		if len(dimensions) > 2:
+			raise ValueError(f"The header has {len(dimensions)} axes; a sky plot needs a two-axis "
+			                 "header (drop the others, e.g. with astropy's WCS(header).celestial).")
 		if len(dimensions) < 2:
 			raise IncompleteHeader(f"The header declares {len(dimensions)} axis/axes; a sky plot "
 			                       "needs NAXIS1 and NAXIS2.")
@@ -1249,6 +1331,8 @@ class SkyPlot(CornishPlot):
 		plot._build(cards=header, aspect=aspect, naxis=(naxis1, naxis2), width=width,
 		            char_height=char_height, margin=margin, palette=palette,
 		            background=background, plot_id=plot_id, grid=False)
+		if not bridge.is_sky(plot._frameset.astObject):
+			raise ValueError("The header's WCS is not a sky frame, so there is no sky to plot.")
 		plot._refuse_non_square_pixels()
 		if grid:
 			plot.grid()
@@ -1529,21 +1613,32 @@ class SkyPlot(CornishPlot):
 		axes.set_aspect("equal")
 		axes.set_axis_off()
 		axes.apply_aspect()     # so the height read below is the one drawn
-		if canvas.get("background") is not None:
-			figure.set_facecolor(canvas["background"])
-		# points per gbox unit
-		unit = axes.get_position().height * figure.get_figheight() * 72 / up
-		gbox = patches.Rectangle((x1, y1), x2 - x1, y2 - y1, transform=axes.transData)
+		def css(value):
+			''' A palette string as matplotlib takes it: it reads no rgb() forms. '''
+			if value == "transparent":
+				return "none"
+			if value.startswith("rgb"):
+				parts = value[value.index("(") + 1:value.rindex(")")].replace("/", " ").replace(",", " ").split()
+				channels = [float(p[:-1]) / 100 if p.endswith("%") else float(p) / 255 for p in parts[:3]]
+				alpha = [float(p[:-1]) / 100 if p.endswith("%") else float(p) for p in parts[3:]]
+				return tuple(channels + alpha)
+			return value
 
 		def colour_of(value):
 			if isinstance(value, str):
-				return value
+				return css(value)
 			index = int(value)
 			if 0 <= index < len(palette):
-				return palette[index]
+				return css(palette[index])
 			logger.warning("to_matplotlib: colour index %d is outside the %d-entry palette; "
 			               "drawn as foreground.", index, len(palette))
-			return palette[1]
+			return css(palette[1])
+
+		if canvas.get("background") is not None:
+			figure.set_facecolor(css(canvas["background"]))
+		# points per gbox unit
+		unit = axes.get_position().height * figure.get_figheight() * 72 / up
+		gbox = patches.Rectangle((x1, y1), x2 - x1, y2 - y1, transform=axes.transData)
 
 		# the §3.3 marker codes; all outlines but the dot
 		markers = {1: ("o", 0.6), 2: ("+", 1.0), 3: ((6, 2, 0), 1.0), 4: ("o", 1.0), 5: ("x", 1.0),

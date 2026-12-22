@@ -148,7 +148,10 @@ class _Handler(BaseHTTPRequestHandler):
 		           "application/json; charset=utf-8", extra_headers)
 
 	def _send_error_json(self, status, message: str) -> None:
-		self._send_json(status, {"error": message})
+		# a refused POST may leave its body unread, to be taken for the next
+		# request: say the connection is closing (which also closes it)
+		headers = {"Connection": "close"} if self.command == "POST" else None
+		self._send_json(status, {"error": message}, headers)
 
 	def _authorize(self) -> bool:
 		'''
@@ -354,7 +357,9 @@ class _Handler(BaseHTTPRequestHandler):
 			self.send_response(int(HTTPStatus.OK))
 			self.send_header("Content-Type", "text/event-stream; charset=utf-8")
 			self.send_header("Cache-Control", "no-cache")
-			self.send_header("Connection", "keep-alive")
+			# the stream ends only by closing the socket: kept open, a dropped
+			# viewer would wait on it instead of reconnecting
+			self.send_header("Connection", "close")
 			self.end_headers()
 			self.wfile.write(f"retry: {SSE_RETRY_MS}\n\n".encode("utf-8"))
 			self.wfile.flush()

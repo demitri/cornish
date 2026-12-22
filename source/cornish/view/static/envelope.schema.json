@@ -43,9 +43,9 @@
         "op": { "const": "attr" },
         "prim": { "enum": ["line", "mark", "text"] },
         "colour": { "type": ["integer", "string"] },
-        "width": { "$ref": "#/$defs/finiteNumber" },
+        "width": { "type": "number", "exclusiveMinimum": 0 },
         "style": { "type": "integer" },
-        "size": { "$ref": "#/$defs/finiteNumber" },
+        "size": { "type": "number", "exclusiveMinimum": 0 },
         "font": { "type": "integer" }
       },
       "required": ["op", "prim"],
@@ -144,7 +144,7 @@
             "id": { "$ref": "#/$defs/id" },
             "action": { "enum": ["replace", "append", "delete"] },
             "kind": { "type": "string" },
-            "z": { "type": "integer" }
+            "z": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 }
           },
           "required": ["id", "action"],
           "additionalProperties": true
@@ -198,7 +198,7 @@
             "properties": {
               "id": { "$ref": "#/$defs/id" },
               "kind": { "type": "string" },
-              "z": { "type": "integer" },
+              "z": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
               "commands": { "$ref": "#/$defs/commands" },
               "action": false
             },

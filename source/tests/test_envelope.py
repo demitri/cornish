@@ -142,6 +142,9 @@ def test_validate_envelope_accepts_empty_commands():
 	(envelope(commands="not-an-array"), "expected an array of commands"),
 	(envelope(commands=[{"op": "from-the-future", "v": float("nan")}]), "finite"),
 	(envelope(commands=[{"op": "attr", "prim": "line", "colour": "gren"}]), "colour"),
+	(envelope(commands=[{"op": "attr", "prim": "text", "size": 0}]), "must be > 0"),
+	(envelope(layer={"id": "grid", "action": "replace", "z": 2 ** 60}), "2^53"),
+	(envelope(layer={"id": "grid\n", "action": "replace"}), "not a legal id"),
 ])
 def test_validate_envelope_rejections(doc, fragment):
 	''' Every §7.2 rejection, each with a pointed message. '''

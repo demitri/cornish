@@ -130,8 +130,8 @@ def flask_blueprint(registry: Optional[PlotRegistry] = None, *,
 			return _json_error(flask, 415, "Content-Type must be application/json; "
 			                               f"got '{request.mimetype or 'nothing'}'.")
 		try:
-			payload = json.loads(request.get_data(as_text=True) or "")
-		except json.JSONDecodeError as error:
+			payload = json.loads(request.get_data().decode("utf-8") or "")
+		except (json.JSONDecodeError, UnicodeDecodeError) as error:
 			return _json_error(flask, 400, f"The body is not valid JSON: {error}")
 
 		try:
@@ -191,6 +191,9 @@ def flask_blueprint(registry: Optional[PlotRegistry] = None, *,
 		import queue as queue_module
 		import time
 
+		if request.method == "HEAD":
+			return Response(mimetype="text/event-stream")    # no body is read, so subscribe nothing
+
 		subscription = registry.subscribe(plot_id)
 
 		def stream():
@@ -215,7 +218,8 @@ def flask_blueprint(registry: Optional[PlotRegistry] = None, *,
 				registry.unsubscribe(subscription)
 
 		return Response(stream(), mimetype="text/event-stream",
-		                headers={"Cache-Control": "no-cache", "Connection": "keep-alive"})
+		                # no Connection header: WSGI forbids applications hop-by-hop ones
+		                headers={"Cache-Control": "no-cache"})
 
 	blueprint.registry = registry
 	return blueprint

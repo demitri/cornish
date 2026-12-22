@@ -53,12 +53,8 @@ def build_document(ra_deg: float, dec_deg: float, radius_deg: float,
 	everything downstream of it is unchanged, which is the point of the
 	envelope contract.
 
-	**Note the explicit ``plot_id``, and copy it.** Left to itself a ``SkyPlot``
-	invents ``plot-<pid>-<n>`` from a process-wide counter, so two identical
-	requests would produce documents differing in that one field — identical
-	SVG bytes, but a different ``envelope_hash`` every time, and therefore an
-	ETag that never matches and a cache that never hits. Any hash-based caching
-	over ``document()`` must pin the plot id.
+	The ``plot_id`` is what a viewer would show the plot under. An automatic one
+	is left out of the document, so the ETag does not depend on it.
 	'''
 	extent = ASTCircle(frame=ASTICRSFrame(),
 	                   center=[ra_deg, dec_deg],
