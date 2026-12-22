@@ -21,7 +21,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: source/setup.py
-      - run: pip install -e ./source pytest matplotlib fitsio setuptools wheel
+      - run: pip install -e ./source pytest matplotlib fitsio setuptools wheel mocpy astropy-healpix
       - run: pytest source/tests
 
   deprecations:
@@ -33,7 +33,7 @@ jobs:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: source/setup.py
-      - run: pip install -e ./source pytest matplotlib fitsio setuptools wheel
+      - run: pip install -e ./source pytest matplotlib fitsio setuptools wheel mocpy astropy-healpix
       - run: pytest -W error::DeprecationWarning source/tests
 
   docs:
