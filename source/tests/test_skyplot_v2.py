@@ -1051,3 +1051,20 @@ def test_a_scale_bar_that_would_wrap_round_the_map_is_moved_in():
 	           for c in layer["commands"] if c["op"] == "line")
 	assert np.abs(np.diff(bar["x"])).max() < 0.05      # one piece: no jump to the other edge
 	assert 0 < min(bar["x"]) and max(bar["x"]) < 1
+
+
+def test_a_scale_bar_whose_middle_leaves_the_plot_is_not_clipped():
+	''' A long great circle bows out of a narrow strip that both its ends are in. '''
+	header = {"NAXIS": 2, "NAXIS1": 360, "NAXIS2": 40, "CTYPE1": "RA---CAR", "CTYPE2": "DEC--CAR",
+	          "CRVAL1": 180.0, "CRVAL2": 0.0, "CRPIX1": 180.5, "CRPIX2": 20.5, "CDELT1": -1.0, "CDELT2": 1.0}
+	plot = SkyPlot.fromFITSHeader(header)
+	try:
+		plot.addScaleBar(90 * u.deg)
+	except ValueError as refusal:
+		assert "fit" in str(refusal)
+		return
+	bar = next(c for layer in plot.document()["layers"] if layer["id"] == "scalebar"
+	           for c in layer["commands"] if c["op"] == "line")
+	ends = WCS(fits.Header(header)).pixel_to_world(np.array(bar["x"])[[0, -1]] * 360 - 0.5,
+	                                               np.array(bar["y"])[[0, -1]] * 360 - 0.5)
+	assert ends[0].separation(ends[1]).deg == pytest.approx(90, rel=1e-4)

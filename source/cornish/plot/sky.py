@@ -1246,10 +1246,11 @@ class SkyPlot(CornishPlot):
 
 	def _place_scale_bar(self, length_radians: float):
 		'''
-		:meth:`_scaleBarEndpoints` with the bar wholly inside the plot: the
-		anchor starts 8% in from the bottom-left corner and moves inwards by as
-		much as an end sticks out. A clipped bar would read as a shorter angle
-		than its label.
+		:meth:`_scaleBarEndpoints` with the whole bar inside the plot, and in
+		one piece: the anchor starts 8% in from the bottom-left corner and moves
+		inwards as far as needed. A clipped bar would read as a shorter angle
+		than its label. The bar is a great circle, so its middle can leave a
+		plot that both its ends are in.
 		'''
 		x1, y1, x2, y2 = self._gbox
 		size = np.array([x2 - x1, y2 - y1])
@@ -1258,35 +1259,26 @@ class SkyPlot(CornishPlot):
 		fraction = np.array([0.08, 0.08])
 		for _ in range(16):
 			start, finish, midpoint = self._scaleBarEndpoints(length_radians, fraction)
-			ends = np.array([self._graphics_of(start), self._graphics_of(finish)])
-			below = np.maximum(low - ends.min(axis=0), 0.0)
-			above = np.maximum(ends.max(axis=0) - high, 0.0)
-			if below.max() > 1e-9 or above.max() > 1e-9:
-				fraction = fraction + (below - above) / size
-			elif not self._is_in_one_piece(start, finish, ends):
+			points = self._graphics_along(start, finish)
+			steps = np.linalg.norm(np.diff(points, axis=0), axis=1)
+			# a jump is far longer than a step of the bar, however it is stretched
+			if steps.max() > max(5 * np.median(steps), 0.05 * size[0]):
 				# it wraps to the other edge of the map: further in, towards the middle
-				fraction = fraction + np.clip(0.5 - fraction, -0.04, 0.04) * np.array([1.0, 0.0])
-			else:
+				fraction = fraction + np.array([np.clip(0.5 - fraction[0], -0.04, 0.04), 0.0])
+				continue
+			below = np.maximum(low - points.min(axis=0), 0.0)
+			above = np.maximum(points.max(axis=0) - high, 0.0)
+			if below.max() <= 1e-9 and above.max() <= 1e-9:
 				return start, finish, midpoint
+			fraction = fraction + (below - above) / size
 		raise ValueError("That scale bar does not fit inside the plot; ask for a shorter one.")
 
-	def _is_in_one_piece(self, start, finish, ends) -> bool:
-		'''
-		Whether the line from *start* to *finish* is drawn whole. On a map that
-		wraps, an end past one edge reappears at the other, inside the plot.
-		'''
+	def _graphics_along(self, start, finish) -> np.ndarray:
+		''' The gbox points of the great circle from *start* to *finish*, both included. '''
 		frame = bridge.current_frame_of(self.astPlot)
 		total = float(frame.distance(start, finish))
-		step = np.linalg.norm(ends[1] - ends[0]) / 100
-		x1, _, x2, _ = self._gbox
-		previous = ends[0]
-		for index in range(1, 101):
-			point = self._gbox_at_sky(frame.offset(start, finish, total * index / 100))
-			# a jump is far longer than a step of the bar, however it is stretched
-			if point is None or np.linalg.norm(point - previous) > max(5 * step, 0.05 * (x2 - x1)):
-				return False
-			previous = point
-		return True
+		return np.array([self._graphics_of(frame.offset(start, finish, total * index / 100))
+		                 for index in range(101)])
 
 	def _scaleBarEndpoints(self, length_radians: float, fraction=(0.08, 0.08)):
 		'''
