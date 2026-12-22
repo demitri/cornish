@@ -1202,10 +1202,11 @@ class SkyPlot(CornishPlot):
 		if field_width is not None and length_radians > field_width:
 			raise ValueError(f"A {length} bar is longer than the plotted field "
 			                 f"({field_width * 180 / math.pi:.4g} deg across).")
-		start, finish, midpoint = self._place_scale_bar(length_radians)
-
 		if label is None:
 			label = format(length)
+		if NOT_XML.search(str(label)):
+			raise ValueError(f"'label' holds a character an SVG cannot carry: {label!r}.")
+		start, finish, midpoint = self._place_scale_bar(length_radians)
 
 		resolved = self._resolve_colour(colour, color, FOREGROUND_COLOUR)
 		settings = {"Colour(Curves)": resolved, "Colour(Strings)": resolved}
@@ -1255,17 +1256,18 @@ class SkyPlot(CornishPlot):
 		inset = 0.02 * size
 		low, high = np.array([x1, y1]) + inset, np.array([x2, y2]) - inset
 		fraction = np.array([0.08, 0.08])
-		for _ in range(6):
+		for _ in range(16):
 			start, finish, midpoint = self._scaleBarEndpoints(length_radians, fraction)
 			ends = np.array([self._graphics_of(start), self._graphics_of(finish)])
 			below = np.maximum(low - ends.min(axis=0), 0.0)
 			above = np.maximum(ends.max(axis=0) - high, 0.0)
-			if below.max() <= 1e-9 and above.max() <= 1e-9:
-				if not self._is_in_one_piece(start, finish, ends):
-					raise ValueError("That scale bar would cross the edge of the map; "
-					                 "ask for a shorter one.")
+			if below.max() > 1e-9 or above.max() > 1e-9:
+				fraction = fraction + (below - above) / size
+			elif not self._is_in_one_piece(start, finish, ends):
+				# it wraps to the other edge of the map: further in, towards the middle
+				fraction = fraction + np.clip(0.5 - fraction, -0.04, 0.04) * np.array([1.0, 0.0])
+			else:
 				return start, finish, midpoint
-			fraction = fraction + (below - above) / size
 		raise ValueError("That scale bar does not fit inside the plot; ask for a shorter one.")
 
 	def _is_in_one_piece(self, start, finish, ends) -> bool:

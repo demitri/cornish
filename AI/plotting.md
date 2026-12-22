@@ -51,7 +51,8 @@ layout server-side; no consumer measures text or places labels.
 - **A body the codec accepts must serialize**: `_check_serializable` walks every
   value, so a new field needs no check of its own for that.
   The codec is stricter than the schema, which cannot say it, about huge
-  integers in number or unknown fields, lone surrogates and colour strings.
+  integers in number or unknown fields, characters XML cannot carry, colour
+  strings and the order of the `gbox` corners (x2 > x1, y2 > y1).
 - **AST takes a polygon's inside from the order of its vertices.** The outside
   winding outlines everything but the polygon, so in a finite plot the outline
   includes the frame border in the region's colour; in an all-sky plot the two
