@@ -46,5 +46,5 @@ jobs:
           cache: pip
           cache-dependency-path: source/setup.py
       - run: sudo apt-get update && sudo apt-get install -y graphviz
-      - run: pip install -e ./source sphinx sphinx-rtd-theme sphinx-autodoc-typehints
+      - run: pip install -e ./source matplotlib sphinx sphinx-rtd-theme sphinx-autodoc-typehints
       - run: sphinx-build -b html docs docs/_build/html
