@@ -320,7 +320,9 @@ class ASTMoc(ASTRegion):
 		region, except some along parts narrower than one cell. A lower value is
 		faster for large regions at high orders (the time grows with the area of
 		the region's bounding box: about a second and 10 MB per million cells
-		of ``max_order``). Given only with ``max_order``.
+		of ``max_order``). With no ``max_order``, AST takes cells of a thousandth of
+		the region's radius, so adding a circle of any size takes several
+		seconds. Given only with ``max_order``.
 	'''
 	def __init__(self, ast_object:Ast.Moc=None, max_order:int=None, min_order:int=None):
 		if ast_object is not None:
@@ -564,17 +566,24 @@ class ASTMoc(ASTRegion):
 		A new MOC covering this one and every operand (MOCs or sky regions), at
 		the finest resolution among the MOCs. (The ``|`` operator instead builds
 		an :class:`ASTCompoundRegion`, as for any region.)
+
+		A region operand is sampled at that resolution, at a cost of about a
+		second and 10 MB per million cells of its bounding box: a 1 degree circle
+		against a MOC of order 18 takes 100 s, and four times more per order
+		above that (``fromImageMask`` picks orders 16 to 21 for sharp images). A
+		MOC made with a lower ``min_order`` hands it on and is cheaper, at the
+		risk of missing what is smaller than its starting cells.
 		'''
 		return self._combined(others, Ast.OR, "union")
 
 	def intersection(self, *others:Union[ASTRegion, Ast.Region]) -> ASTMoc:
-		''' A new MOC covering what this one and every operand cover; see :meth:`union`. '''
+		''' A new MOC covering what this one and every operand cover; see :meth:`union`, also for the cost. '''
 		return self._combined(others, Ast.AND, "intersection")
 
 	def subtract(self, other:Union[ASTRegion, Ast.Region]) -> ASTMoc:
 		'''
 		A new MOC covering what this one covers and ``other`` does not; see
-		:meth:`union`. (:meth:`difference` and :meth:`symmetricDifference` build an
+		:meth:`union`, also for the cost. (:meth:`difference` and :meth:`symmetricDifference` build an
 		:class:`ASTCompoundRegion`, as for any region.)
 		'''
 		common = self.intersection(other)

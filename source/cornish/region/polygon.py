@@ -200,6 +200,12 @@ class ASTPolygon(ASTRegion):
 		pixelbox = ASTBox.fromCorners(frame=wcsFrameSet.baseFrame, corners=(corner1, corner2),
 		                              uncertainty=None) # pixel frame: AST's internal default uncertainty
 
+		# the image's central pixel, which the footprint must contain.
+		# pyast-internal radians end-to-end: this centre never crosses a
+		# constructor/user boundary, so no bridge call is inserted (M20 rule)
+		(a, b) = wcsFrameSet.astObject.tran( [[dims[0]/2], [dims[1]/2]] )
+		center = wcsFrameSet.astObject.norm(np.array([a, b]))
+
 		# ------------------------------------------------------------------
 		# Fast path (SPEC-04 §3.1): map the pixel box directly into the sky.
 		# On AST 9.3 a plain mapregion returns an exact (typically 4-vertex)
@@ -234,7 +240,10 @@ class ASTPolygon(ASTRegion):
 			# constructor/user boundary, so no bridge call is inserted (M20 rule)
 			probe_sky = wcsFrameSet.astObject.tran(probe_mesh_px, True)
 			values_ok = bool(np.all(np.isfinite(probe_sky)) and not np.any(probe_sky == Ast.BAD))
-			if values_ok and all(mapped.pointinregion(probe_sky[:, i]) for i in range(probe_sky.shape[1])):
+			# boundary points are members of the outside too (AST returns that for
+			# a latitude-first header), so the central pixel settles the side
+			if values_ok and fast_path_region.astObject.pointinregion(center) \
+					and all(mapped.pointinregion(probe_sky[:, i]) for i in range(probe_sky.shape[1])):
 				fast_path_region.wcs = wcsFrameSet # SPEC-04 §2
 				return fast_path_region
 
@@ -252,10 +261,12 @@ class ASTPolygon(ASTRegion):
 		#  polygon; unwrap the longitudes onto a continuous branch first
 		#  (SPEC-04 §3.2 discontinuity-awareness). The flat frame is unit-blind,
 		#  so out-of-range longitudes are fine; the final sky polygon normalizes.
-		lon = mesh_deg[:, 0]
+		sky_frame = wcsFrameSet.astObject.getframe(Ast.CURRENT)
+		lon_column = int(sky_frame.get("LonAxis")) - 1 if sky_frame.isaskyframe() else 0
+		lon = mesh_deg[:, lon_column]
 		if lon.max() - lon.min() > 180.0:
 			mesh_deg = mesh_deg.copy()
-			mesh_deg[:, 0] = np.where(lon > 180.0, lon - 360.0, lon)
+			mesh_deg[:, lon_column] = np.where(lon > 180.0, lon - 360.0, lon)
 
 		#  Create a polygon using the vertices in the mesh. This polygon is
 		#  defined in a basic Frame (flat geometry) - not a SkyFrame (spherical
@@ -290,11 +301,6 @@ class ASTPolygon(ASTRegion):
 		#  getregionpoints or boundarypointmesh methods, we check now that the
 		#  central pixel in the FITS image is "inside" the polygon, and negate
 		#  the polygon if it is not.
-		(a, b) = wcsFrameSet.astObject.tran( [[dims[0]/2], [dims[1]/2]] )
-		# pyast-internal radians end-to-end: this centre never crosses a
-		# constructor/user boundary, so no bridge call is inserted (M20 rule)
-		center = wcsFrameSet.astObject.norm(np.array([a, b]))
-
 		if not sky_frame_polygon.astObject.pointinregion( center ):
 			# The region as constructed covers all points *outside* the FITS area
 			# (and is unbounded); rather than negate a flag, recreate the region
@@ -348,6 +354,15 @@ class ASTPolygon(ASTRegion):
 
 		# the code below requires two parallel arrays of ra, dec in radians
 		ra_list, dec_list = bridge.to_frame_units(points, ast_frame)
+		# The method below works in (longitude, latitude). A latitude-first frame
+		# gets a permuted copy to work in, and its vertices are turned back.
+		working_frame = ast_frame
+		sky = bridge.current_frame_of(ast_frame, copy=True)
+		latitude_first = int(sky.get("LatAxis")) == 1
+		if latitude_first:
+			sky.permaxes([2, 1])
+			working_frame = sky
+			ra_list, dec_list = dec_list, ra_list
 
 		# author: David Berry (any errors are Demitri Muna's)
 		#
@@ -378,7 +393,7 @@ class ASTPolygon(ASTRegion):
 		M = 0
 
 		#  Create a PointList holding the (RA,Dec) positions.
-		plist = Ast.PointList( ast_frame, np.array([ra_list, dec_list]) )
+		plist = Ast.PointList( working_frame, np.array([ra_list, dec_list]) )
 
 		#  Get the centre and radius of the circle that bounds the points (in
 		#  radians).
@@ -485,11 +500,11 @@ class ASTPolygon(ASTRegion):
 			big_poly = Ast.Polygon( wcs.getframe( Ast.BASE ), [ x_new, y_new ] )
 
 			# Transform the Polygon into (RA,Dec).
-			new_ast_polygon = big_poly.mapregion( wcs, ast_frame )
+			new_ast_polygon = big_poly.mapregion( wcs, working_frame )
 
 		else:
 			# Transform the Polygon into (RA,Dec)
-			new_ast_polygon = pix_poly.mapregion( wcs, ast_frame )
+			new_ast_polygon = pix_poly.mapregion( wcs, working_frame )
 
 		# astConvex can return each hull vertex twice (seen for a three-point
 		# input). AST then reports wrong bounds, disc and interior mesh, so
@@ -506,9 +521,20 @@ class ASTPolygon(ASTRegion):
 		# as Negated. Reverse the vertices rather than negating the region: AST's
 		# bounds machinery ignores negation. (The centre of the bounding disc is
 		# no test of the side: it can lie outside the hull.)
+		if not latitude_first:
+			polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, vertices))
+			if polygon.isNegated:
+				polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, vertices[:, ::-1]))
+			return polygon
+
+		# Back to the given frame's axis order. There AST reports Negated for
+		# either winding, so ask a point inside the hull: the vertex centroid.
+		x_hull, y_hull = pix_poly.getregionpoints()
+		inside = wcs.tran([[np.mean(x_hull)], [np.mean(y_hull)]], True)[::-1, 0]
+		vertices = np.ascontiguousarray(vertices[::-1])
 		polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, vertices))
-		if polygon.isNegated:
-			polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, vertices[:, ::-1]))
+		if not polygon.astObject.pointinregion(inside):
+			polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, np.ascontiguousarray(vertices[:, ::-1])))
 
 		return polygon
 

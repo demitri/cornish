@@ -572,6 +572,21 @@ def test_moc_from_image_mask(header):
 		assert moc.pointInRegion(wcs.pixel_to_world(i + 0.5 * (i == 90 and j == 100), j)) is covered
 
 
+@pytest.mark.parametrize("ra", [150.0, 0.0], ids=["plain", "ra0"])
+def test_footprint_and_hull_of_a_latitude_first_header(ra):
+	'''AST's mapped footprint of a DEC/RA header is the sky outside the image.'''
+	header = image_header(ctype=("DEC--TAN", "RA---TAN"), crval=(20.0, ra), angle=0.0)
+	wcs = WCS(header)
+	inside = wcs.pixel_to_world(150, 100)
+	outside = wcs.pixel_to_world(600, 100)
+	corners = wcs.pixel_to_world([0, 299, 299, 0], [0, 0, 199, 199])
+	footprint = ASTRegion.fromFITSHeader(header)
+	hull = ASTPolygon.fromPointsOnSkyFrame(frame=footprint.frame(), points=corners)
+	for region in (footprint, hull):
+		assert region.pointInRegion(inside) and not region.pointInRegion(outside)
+		assert region.toMoc(max_order=12).area.to_value(u.deg**2) < 1.0
+
+
 def test_moc_from_image_mask_order_wcs_forms_and_values():
 	header = image_header()
 	mask = patchy_mask()
