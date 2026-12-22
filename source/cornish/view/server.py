@@ -66,6 +66,9 @@ PING_SECONDS = 15.0
 
 SSE_RETRY_MS = 2000
 
+#: the most of a refused POST body that is read before answering
+DISCARD_LIMIT = 16 * 1024 * 1024
+
 STATIC_DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 # The id group is LAZY on purpose. The legal plot-id charset (§3.1) contains
@@ -147,10 +150,31 @@ class _Handler(BaseHTTPRequestHandler):
 		self._send(status, json.dumps(payload).encode("utf-8"),
 		           "application/json; charset=utf-8", extra_headers)
 
+	def _discard_body(self) -> None:
+		'''
+		Read and drop a refused body: closing on unread data resets the
+		connection, and a client still sending never sees why it was refused.
+		'''
+		try:
+			remaining = min(int(self.headers.get("Content-Length", "0")), DISCARD_LIMIT)
+		except ValueError:
+			return
+		self.connection.settimeout(5.0)
+		try:
+			while remaining > 0:
+				chunk = self.rfile.read(min(remaining, 65536))
+				if not chunk:
+					return
+				remaining -= len(chunk)
+		except TimeoutError:
+			return      # the refusal is still sent, to whoever is listening
+
 	def _send_error_json(self, status, message: str) -> None:
 		# a refused POST may leave its body unread, to be taken for the next
 		# request: say the connection is closing (which also closes it)
 		headers = {"Connection": "close"} if self.command == "POST" else None
+		if self.command == "POST" and not self._body_read:
+			self._discard_body()
 		self._send_json(status, {"error": message}, headers)
 
 	def _authorize(self) -> bool:
@@ -190,6 +214,7 @@ class _Handler(BaseHTTPRequestHandler):
 			self._send_error_json(HTTPStatus.BAD_REQUEST, "Content-Length is not an integer.")
 			return None, False
 		raw = self.rfile.read(length) if length > 0 else b""
+		self._body_read = True
 		try:
 			return json.loads(raw.decode("utf-8")), True
 		except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -247,6 +272,7 @@ class _Handler(BaseHTTPRequestHandler):
 		self._send_error_json(HTTPStatus.NOT_FOUND, f"No route for {path}.")
 
 	def do_POST(self):
+		self._body_read = False      # the handler serves every request of a connection
 		path = self.path.partition("?")[0]
 		match = _PLOT_ROUTE.match(path)
 		if not match or match.group(2):

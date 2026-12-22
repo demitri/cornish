@@ -168,6 +168,8 @@ class _ShieldedGrf:
 			try:
 				return method(*arguments)
 			except BaseException as error:      # kept, and raised by raise_pending()
+				# logged too: after a direct .astPlot call it surfaces only later
+				logger.error("Drawing callback %s failed: %r", name, error)
 				self.error = self.error or error
 				return self._ANSWERS.get(name)
 		return call
@@ -1191,9 +1193,8 @@ class SkyPlot(CornishPlot):
 		if not math.isfinite(length_radians) or length_radians <= 0:
 			raise ValueError(f"'length' must be a positive angle; got {length}.")
 
-		half = 0.499 * (self._gbox[2] - self._gbox[0])     # just inside an all-sky edge
-		field_width = self._gbox_span_to_radians(-half) + self._gbox_span_to_radians(half)
-		if length_radians > field_width:
+		field_width = self._field_width()
+		if field_width is not None and length_radians > field_width:
 			raise ValueError(f"A {length} bar is longer than the plotted field "
 			                 f"({field_width * 180 / math.pi:.4g} deg across).")
 		start, finish, midpoint = self._place_scale_bar(length_radians)
@@ -1222,6 +1223,20 @@ class SkyPlot(CornishPlot):
 
 		layer_id = self._next_layer_id("scalebar", None)
 		return self._capture(layer_id, "scalebar", lambda: self._set_around(settings, draw))
+
+	def _field_width(self):
+		'''
+		The angle from the left side of the plot through its centre to the right
+		side, or ``None`` where a side is off the sky (all-sky and very wide
+		fields), and there is no such width.
+		'''
+		x1, y1, x2, y2 = self._gbox
+		inset = 0.001 * (x2 - x1)
+		points = [self._sky_at_gbox(x, (y1 + y2) / 2) for x in (x1 + inset, (x1 + x2) / 2, x2 - inset)]
+		if any(point is None for point in points):
+			return None
+		frame = bridge.current_frame_of(self.astPlot)
+		return float(frame.distance(points[0], points[1]) + frame.distance(points[1], points[2]))
 
 	def _place_scale_bar(self, length_radians: float):
 		'''
@@ -1314,7 +1329,7 @@ class SkyPlot(CornishPlot):
 		dimensions = channel.dimensions        # raises IncompleteHeader when NAXIS/NAXISn missing
 		if len(dimensions) > 2:
 			raise ValueError(f"The header has {len(dimensions)} axes; a sky plot needs a two-axis "
-			                 "header (drop the others, e.g. with astropy's WCS(header).celestial).")
+			                 "header (drop the others, and keep NAXIS=2, NAXIS1 and NAXIS2).")
 		if len(dimensions) < 2:
 			raise IncompleteHeader(f"The header declares {len(dimensions)} axis/axes; a sky plot "
 			                       "needs NAXIS1 and NAXIS2.")
@@ -1621,7 +1636,7 @@ class SkyPlot(CornishPlot):
 				parts = value[value.index("(") + 1:value.rindex(")")].replace("/", " ").replace(",", " ").split()
 				channels = [float(p[:-1]) / 100 if p.endswith("%") else float(p) / 255 for p in parts[:3]]
 				alpha = [float(p[:-1]) / 100 if p.endswith("%") else float(p) for p in parts[3:]]
-				return tuple(channels + alpha)
+				return tuple(min(max(channel, 0.0), 1.0) for channel in channels + alpha)    # as CSS does
 			return value
 
 		def colour_of(value):

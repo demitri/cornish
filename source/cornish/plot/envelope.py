@@ -237,13 +237,6 @@ def _require_int(value, path: str) -> int:
 	return value
 
 
-def _require_z(value, path: str) -> int:
-	''' An integer the canonical JSON (a JavaScript number) can hold exactly. '''
-	if abs(_require_int(value, path)) > 2 ** 53 - 1:
-		_fail(path, f"must be within +/-(2^53 - 1); got {value}.")
-	return value
-
-
 def _require_string(value, path: str) -> str:
 	if not isinstance(value, str):
 		_fail(path, f"expected a string; got {type(value).__name__}.")
@@ -367,7 +360,7 @@ def _check_command(command, path: str) -> None:
 	§3.3. Known ops are validated strictly; an **unknown op is accepted** here
 	because §3.7 requires consumers to skip it with a diagnostic rather than
 	reject the stream — that is how a 1.0 consumer survives a 1.1 producer.
-	Its numbers are still checked for finiteness by :func:`_check_finite_everywhere`.
+	Its numbers are still checked for finiteness by :func:`_check_serializable`.
 	'''
 	command = _require_mapping(command, path)
 	if "op" not in command:
@@ -471,7 +464,7 @@ def _check_layer_object(layer, path: str) -> str:
 	if "kind" in layer:
 		_require_string(layer["kind"], f"{path}/kind")
 	if "z" in layer:
-		_require_z(layer["z"], f"{path}/z")
+		_require_int(layer["z"], f"{path}/z")
 	return action
 
 
@@ -479,16 +472,28 @@ def _check_layer_object(layer, path: str) -> str:
 # the two public validators
 # ---------------------------------------------------------------------------
 
-def _check_finite_everywhere(value, path: str) -> None:
-	''' No NaN or infinity anywhere: unknown ops and fields are kept, and must still serialize. '''
+def _check_serializable(value, path: str) -> None:
+	'''
+	Everything in a body, unknown ops and fields included, is kept and must still
+	come out as canonical JSON in UTF-8: no NaN or infinity, no integer that a
+	JavaScript number cannot hold exactly, no lone surrogate.
+	'''
 	if isinstance(value, float) and not math.isfinite(value):
 		_fail(path, f"expected a finite number; got {value!r}.")
+	elif isinstance(value, int) and abs(value) > 2 ** 53 - 1:
+		_fail(path, "an integer must be within +/-(2^53 - 1).")
+	elif isinstance(value, str):
+		try:
+			value.encode("utf-8")
+		except UnicodeEncodeError:
+			_fail(path, "the string holds a lone surrogate, which is not text.")
 	elif isinstance(value, dict):
 		for key, item in value.items():
-			_check_finite_everywhere(item, f"{path}/{key}")
+			_check_serializable(key, path)
+			_check_serializable(item, f"{path}/{key}")
 	elif isinstance(value, (list, tuple)):
 		for index, item in enumerate(value):
-			_check_finite_everywhere(item, f"{path}/{index}")
+			_check_serializable(item, f"{path}/{index}")
 
 
 def validate_envelope(doc: dict) -> None:
@@ -502,7 +507,7 @@ def validate_envelope(doc: dict) -> None:
 	:raises EnvelopeError: with a JSON-pointer-ish path to the offending field
 	'''
 	doc = _require_mapping(doc, "")
-	_check_finite_everywhere(doc, "")
+	_check_serializable(doc, "")
 	if "layers" in doc:
 		_fail("/layers", "an envelope must not carry a 'layers' key — that is the document shape "
 		                 "(exactly one of 'layer'/'layers', §3.1).")
@@ -552,7 +557,7 @@ def validate_document(doc: dict) -> None:
 	:raises EnvelopeError: with a JSON-pointer-ish path to the offending field
 	'''
 	doc = _require_mapping(doc, "")
-	_check_finite_everywhere(doc, "")
+	_check_serializable(doc, "")
 	if "layer" in doc:
 		_fail("/layer", "a document must not carry a 'layer' key — that is the envelope shape "
 		                "(exactly one of 'layer'/'layers', §3.1).")
@@ -585,7 +590,7 @@ def validate_document(doc: dict) -> None:
 		if "kind" in layer:
 			_require_string(layer["kind"], f"{path}/kind")
 		if "z" in layer:
-			_require_z(layer["z"], f"{path}/z")
+			_require_int(layer["z"], f"{path}/z")
 		if "action" in layer:
 			_fail(f"{path}/action", "a document's layers carry content, not actions — "
 			                        "'action' belongs to an envelope's 'layer' object.")

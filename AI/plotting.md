@@ -42,6 +42,14 @@ layout server-side; no consumer measures text or places labels.
   scale bar) or converts through AST to a longitude-first frame (the extent's
   centre). Bare `points=` stay in the frame's native order, as everywhere in
   cornish. AST's `Frame.offset2` is wrong on a latitude-first frame.
+- **No exception may unwind through AST**: one that does strips colour, width,
+  style and size from every later plot in the process, silently. `Ast.Plot` is
+  given `_ShieldedGrf`, never the bare recorder, and every new draw path goes
+  through `_capture`, which raises what the shield kept.
+- **An extent whose image in the projection is larger than `2.1 r`** (gnomonic
+  beyond about 21 degrees) has its pixels enlarged until it fits.
+- **A body the codec accepts must serialize**: `_check_serializable` walks every
+  value, so a new field needs no check of its own for that.
 - **AST takes a polygon's inside from the order of its vertices.** The outside
   winding outlines everything but the polygon, so in a finite plot the outline
   includes the frame border in the region's colour; in an all-sky plot the two

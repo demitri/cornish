@@ -143,6 +143,8 @@ def test_validate_envelope_accepts_empty_commands():
 	(envelope(commands=[{"op": "from-the-future", "v": float("nan")}]), "finite"),
 	(envelope(commands=[{"op": "attr", "prim": "line", "colour": "gren"}]), "colour"),
 	(envelope(commands=[{"op": "attr", "prim": "text", "size": 0}]), "must be > 0"),
+	(envelope(commands=[{"op": "attr", "prim": "line", "colour": 2 ** 60}]), "2^53"),
+	(envelope(commands=[{"op": "from-the-future", "v": "\ud83d"}]), "surrogate"),
 	(envelope(layer={"id": "grid", "action": "replace", "z": 2 ** 60}), "2^53"),
 	(envelope(layer={"id": "grid\n", "action": "replace"}), "not a legal id"),
 ])

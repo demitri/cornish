@@ -1026,3 +1026,6 @@ def test_from_fits_header_refuses_what_is_not_a_sky_image(header):
 def test_a_wide_field_takes_a_scale_bar():
 	plot = SkyPlot(extent=circle(radius=30.0), projection="SIN")
 	assert plot.addScaleBar(5 * u.deg) == "scalebar"
+	# wider still, the corner is off the sky: that, not the bar's length, is the reason
+	with pytest.raises(ValueError, match="corner"):
+		SkyPlot(extent=circle(radius=80.0), projection="SIN").addScaleBar(5 * u.deg)

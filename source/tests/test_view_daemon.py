@@ -628,6 +628,10 @@ def test_a_refused_post_does_not_spoil_the_connection(daemon):
 	connection.close()
 
 
+def test_a_large_refused_post_still_learns_why(daemon):
+	assert request(daemon, "POST", "/plot/demo", " " * 4_000_000, token="wrong")[0] == 403
+
+
 def test_a_dropped_viewer_has_its_connection_closed(daemon):
 	request(daemon, "POST", "/plot/demo", envelope())
 	connection = socket.create_connection(("127.0.0.1", daemon.port), timeout=10)
