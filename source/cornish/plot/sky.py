@@ -1556,14 +1556,13 @@ class SkyPlot(CornishPlot):
 		'''
 		Display the plot.
 
-		``'auto'``     — inside IPython/Jupyter, display through
-		                 :meth:`_repr_mimebundle_`; otherwise behave as
-		                 ``'browser'``.
-		``'browser'``  — ensure the daemon is running, POST the full document,
-		                 open a browser at ``/view/{plot_id}``, and switch this
-		                 plot to **live mode**: every subsequent draw method also
-		                 POSTs its single-layer envelope SYNCHRONOUSLY.
-		``'matplotlib'`` — replay into matplotlib and show the figure.
+		* ``'auto'``: inside IPython/Jupyter, display through
+		  :meth:`_repr_mimebundle_`; otherwise behave as ``'browser'``.
+		* ``'browser'``: ensure the daemon is running, POST the full document,
+		  open a browser at ``/view/{plot_id}``, and switch this plot to
+		  **live mode**: every subsequent draw method also POSTs its
+		  single-layer envelope SYNCHRONOUSLY.
+		* ``'matplotlib'``: replay into matplotlib and show the figure.
 
 		Live posts are synchronous on purpose. A background, fire-and-forget
 		design was rejected because a failure on the LAST draw call of a session
