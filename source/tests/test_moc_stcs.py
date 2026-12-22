@@ -19,6 +19,9 @@ def test_moc_from_region_area(circle):
 	moc = ASTMoc.fromRegion(circle, max_order=10)
 	analytic = 2 * np.pi * (1 - np.cos(np.deg2rad(2.0))) * (180 / np.pi) ** 2
 	assert moc.area.to(u.deg * u.deg).value == pytest.approx(analytic, rel=2e-3)
+	# SPEC-01's verified order-10 numbers
+	assert moc.area.to_value(u.deg**2) == pytest.approx(12.5763, abs=5e-5)
+	assert moc.resolution.to_value(u.arcsec) == pytest.approx(206.13, abs=5e-3)
 
 
 def test_moc_containment(circle):

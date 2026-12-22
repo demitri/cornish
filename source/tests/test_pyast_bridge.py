@@ -553,11 +553,13 @@ class TestT4EffectiveFrame:
 class TestT5DumpValue:
 
 	@pytest.fixture(scope="class")
-	def sky(self):
+	@classmethod
+	def sky(cls):
 		return Ast.SkyFrame("System=ICRS")
 
 	@pytest.fixture(scope="class")
-	def circle_pair(self, sky):
+	@classmethod
+	def circle_pair(cls, sky):
 		c1 = Ast.Circle(sky, 1, np.deg2rad([30.0, 45.0]), [np.deg2rad(1.0)])
 		c2 = Ast.Circle(sky, 1, np.deg2rad([32.0, 44.0]), [np.deg2rad(1.0)])
 		return c1, c2

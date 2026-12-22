@@ -1,3 +1,4 @@
+[![CI](https://github.com/demitri/cornish/actions/workflows/ci.yml/badge.svg)](https://github.com/demitri/cornish/actions/workflows/ci.yml)
 [![Documentation Status](https://readthedocs.org/projects/cornish/badge/?version=latest)](https://cornish.readthedocs.io/en/latest/?badge=latest)
 
 # Cornish

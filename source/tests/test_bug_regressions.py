@@ -6,12 +6,14 @@ Each test names the bug it guards against.
 import io
 import contextlib
 
+import fitsio
 import numpy as np
 import pytest
 import astropy.units as u
 import starlink.Ast as Ast
 
-from cornish import ASTCircle, ASTPolygon, ASTICRSFrame, ASTCompoundRegion, ASTFrameSet
+from cornish import (ASTCircle, ASTPolygon, ASTICRSFrame, ASTCompoundRegion, ASTFrameSet,
+                     ASTSkyFrame, ASTFITSChannel)
 from cornish.mapping import ASTMapping
 
 
@@ -111,3 +113,40 @@ def test_skyframe_from_headerless_dict_raises_nowcsfound():
 	from cornish.exc import NoWCSFound
 	with pytest.raises(NoWCSFound):
 		ASTSkyFrame.fromFITSHeader({"NAXIS": 0})
+
+
+def test_removeCurrentFrame_removes_the_current_frame():
+	''' was: TypeError on every call (pyast takes no keyword arguments) '''
+	frames = ASTFrameSet.fromFrames(ASTICRSFrame(), ASTSkyFrame(system="GALACTIC"))
+	before = int(frames.astObject.get("Nframe"))
+	frames.removeCurrentFrame()
+	assert int(frames.astObject.get("Nframe")) == before - 1
+
+
+def test_cardForKeyword_returns_the_card_in_any_order():
+	''' was: TypeError on every call '''
+	channel = ASTFITSChannel(header={"NAXIS": 2, "CRVAL1": 3.5})
+	assert channel.cardForKeyword("CRVAL1").split() == ["CRVAL1", "=", "3.5"]
+	assert channel.cardForKeyword("NAXIS").split() == ["NAXIS", "=", "2"]
+	with pytest.raises(KeyError):
+		channel.cardForKeyword("ABSENT")
+
+
+def test_fitsio_header_built_in_memory_is_read():
+	''' was: KeyError 'card_string' '''
+	header = fitsio.FITSHDR([{"name": "NAXIS", "value": 2}, {"name": "CTYPE1", "value": "RA---TAN"}])
+	channel = ASTFITSChannel(header=header)
+	assert channel.valueForKeyword("CTYPE1") == "RA---TAN"
+
+
+def test_fromPointsOnSkyFrame_triangle_has_usable_bounds():
+	''' was: a negated polygon with doubled vertices, so no bounding circle or interior mesh '''
+	points = np.array([[30.0, 45.0], [32.0, 45.0], [31.0, 46.5]])
+	polygon = ASTPolygon.fromPointsOnSkyFrame(frame=ASTICRSFrame(), points=points)
+	assert not polygon.isNegated
+	assert len(polygon.points) == 3
+	assert polygon.containsPoint([31.0, 45.5]) and not polygon.containsPoint([31.0, 44.0])
+	lower, upper = polygon.bounds
+	assert np.all(lower < points.min(axis=0)) and np.all(upper > points.max(axis=0))
+	assert np.all(upper - lower < [2.2, 1.7])
+	assert polygon.boundingCircle().radius < 1.3 * u.deg

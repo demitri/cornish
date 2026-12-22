@@ -471,11 +471,11 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 	This is an abstract superclass - there is no supported means to create an ASTRegion object directly
 	(see :py:class:`ASTBox`, :py:class:`ASTPolygon`, etc.).
 
-	Accepted signatures for creating an ASTRegion:
+	To wrap an existing ``starlink.Ast`` region, use :meth:`fromAstObject`:
 
 	.. code-block:: python
 
-		r = ASTRegion(ast_object)
+		r = ASTRegion.fromAstObject(ast_region)
 
 	:param ast_object:
 	:param uncertainty:
@@ -1355,6 +1355,9 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		:param mask_value: the value to set the masked image pixels to
 		:returns: number of pixels in image masked
 		'''
+
+		if image is None or mapping is None:
+			raise ValueError("Both an 'image' and a 'mapping' are required to mask an image.")
 
 		# coded now for numpy arrays, but set ndim,shape for anything else
 		ndim = len(image.shape)

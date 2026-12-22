@@ -27,6 +27,8 @@ Cornish wraps the C-flavored `starlink-pyast` interface to the Starlink AST libr
 - `source/cornish/plot/` — plotting support (matplotlib)
 - `source/cornish/_registry.py` — the one place a pyast object becomes a cornish wrapper
 - `source/tests/` — pytest suite (frames, polygons, fitschan, region algebra)
+- `source/tests/test_documented_signatures.py` — every documented way of building each class, plus every no-argument member (SPEC-11 tier 1); add a case with any new class, factory or signature. `test_golden_values.py` holds the analytic and astropy goldens (tier 2)
+- `.github/workflows/ci.yml` — CI: tests on Ubuntu and macOS, a `-W error::DeprecationWarning` job, a Sphinx build
 - `docs/` — Sphinx docs source (published at readthedocs.io); `api_regions.rst`, `api_mapping_and_frames.rst`, `api_plotting.rst`
 - `AST+Cornish Wish List.md` (repo root) — open work items / known gaps (NaN handling in `boundingCircle`, compound region support, exposing `getregionframeset`); treat this as the TODO list until it's folded into `AI/`
 

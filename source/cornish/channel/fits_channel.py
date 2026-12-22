@@ -141,11 +141,14 @@ class ASTFITSChannel(ASTChannel):
 
 		# try to read the header from an fitsio header object
 		elif _fitsio_available and isinstance(self.header, fitsio.fitslib.FITSHDR):
-			all_cards = list()
-			all_cards.extend([record["card_string"] for record in self.header.records()])
-			#self.fitsChan = Ast.FitsChan(source=all_cards) # don't know why this doesn't work
-			for card in all_cards:
-				self.addHeader(card=card)
+			for record in self.header.records():
+				# records of a header read from a file carry the card text;
+				# those of a header built in memory do not
+				if "card_string" in record:
+					self.addHeader(card=record["card_string"])
+				else:
+					self.addHeader(card=astropy.io.fits.Card(record["name"], record["value"],
+					                                         record.get("comment", "")))
 
 		#elif isinstance(self.header, dict):
 		#	for keyword in self.header.keys():
@@ -174,8 +177,17 @@ class ASTFITSChannel(ASTChannel):
 	def cardForKeyword(self, keyword=None):
 		'''
 		Get FITS card for given keyword.
+
+		:returns: the 80-character card
+		:raises KeyError: no card has this keyword
 		'''
-		return self.astObject.findfits(keyword, inc=False)
+		if keyword is None:
+			raise ValueError("A keyword must be specified.")
+		self.astObject.clear("card") # AST searches forward from the current card
+		found, card = self.astObject.findfits(keyword, False) # pyast takes no keyword arguments
+		if not found:
+			raise KeyError(keyword)
+		return card
 
 	def clearAllCards(self):
 		'''

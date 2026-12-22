@@ -36,11 +36,11 @@ class ASTCircle(ASTRegion):
 
 	Accepted signatures for creating an ASTCircle
 
-	.. code-block::python
+	.. code-block:: python
 
 		c = ASTCircle(ast_object)     # where ast_object is a starlink.Ast.Circle object
-		c = ASTCircle(frame, center, edge_point)
-		c = ASTCircle(frame, center, radius)
+		c = ASTCircle(frame=frame, center=center, edge_point=edge_point)
+		c = ASTCircle(frame=frame, center=center, radius=radius)
 
 	Points and the radius may be given in any of the bridge-accepted forms:
 	SkyCoord (any system — converted), Quantities, or bare values read as

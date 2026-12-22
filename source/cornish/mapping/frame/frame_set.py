@@ -47,10 +47,10 @@ class ASTFrameSet(ASTFrame):
 
 	Accepted signatures for creating an ``ASTFrameSet``:
 
-	.. code-block::python
+	.. code-block:: python
 
-	    fs = ASTFrameSet(ast_object)
-	    fs = ASTFrameSet(base_frame)
+	    fs = ASTFrameSet(ast_object=ast_frame_set)
+	    fs = ASTFrameSet(base_frame=frame)
 
 	:param ast_object: an :class:`Ast.astFrame` object from the `starlink-pyast` library
 	:param base_frame: base frame to create the FrameSet from
@@ -185,12 +185,19 @@ class ASTFrameSet(ASTFrame):
 		return self.frameAtIndex(Ast.CURRENT)
 
 	def removeCurrentFrame(self):
-		''' Remove the current frame from the frame set. '''
+		'''
+		Remove the current frame from the frame set.
+
+		:raises ValueError: it is the only frame in the set
+		'''
 		# todo: check if the frame is actually part of the frame set
 		# Note: The "removeframe" documenation is a little unclear on how to remove
 		#       a frame that is not current.
 		# Better to make this "removeFrame(frame=...) or by frame name, or add a new method.
-		self.astObject.removeframe(iframe=Ast.CURRENT)
+		try:
+			self.astObject.removeframe(Ast.CURRENT) # pyast takes no keyword arguments
+		except Ast.REMIN as e:
+			raise ValueError("The only frame in a frame set cannot be removed.") from e
 
 	def centerCoordinates(self):
 		''' Returns the coordinates at the center of the frame. '''

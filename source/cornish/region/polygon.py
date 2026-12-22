@@ -33,7 +33,7 @@ class ASTPolygon(ASTRegion):
 
 	.. code-block:: python
 
-		p = ASTPolygon(frame, points)
+		p = ASTPolygon(frame=frame, points=points)
 		p = ASTPolygon(fits_header=fits_header, points=points)  # get the frame from the FITS header provided
 		p = ASTPolygon(ast_object)           # where ast_object is a starlink.Ast.Polygon object
 
@@ -466,12 +466,19 @@ class ASTPolygon(ASTRegion):
 			# Transform the Polygon into (RA,Dec)
 			new_ast_polygon = pix_poly.mapregion( wcs, ast_frame )
 
-		polygon = ASTPolygon(ast_object=new_ast_polygon)
+		# astConvex can return each hull vertex twice (seen for a three-point
+		# input). AST then reports wrong bounds, disc and interior mesh, so
+		# remove the zero-length edges.
+		vertices = new_ast_polygon.getregionpoints()   # (2, n), frame units
+		repeated = np.all(np.abs(vertices - np.roll(vertices, 1, axis=1)) < 1e-12, axis=0)
+		vertices = vertices[:, ~repeated]
 
-		# check if we need to negate polygon; the centre stays pyast-internal
-		# radians end-to-end (M20 rule), so test membership on the raw object
+		# The winding decides which side is inside. Reverse the vertices rather
+		# than negating the region: AST's bounds machinery ignores negation. The
+		# centre stays pyast-internal radians end-to-end (M20 rule).
+		polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, vertices))
 		if not polygon.astObject.pointinregion(centre):
-			polygon.negate()
+			polygon = ASTPolygon(ast_object=Ast.Polygon(ast_frame, vertices[:, ::-1]))
 
 		return polygon
 
