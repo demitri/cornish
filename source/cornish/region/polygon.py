@@ -152,8 +152,8 @@ class ASTPolygon(ASTRegion):
 		arcminute may be refused (``ValueError``). ``bounds`` and
 		``boundingCircle()`` can be silently wrong there.
 		On a longitude-first header, a field with a side of about an arcsecond or
-		less can come out silently wrong, and a field tens of degrees wide covers
-		more sky than the image.
+		less can come out silently wrong. In either axis order, a field tens of
+		degrees wide covers more sky than the image.
 		``area`` is wrong for image footprints in either axis order.
 		'''
 		if header is None:
