@@ -113,6 +113,8 @@ bottom; the header's pixels must be square.
 	plot.addPoints(ra=150.0, dec=2.2, colour="red", size=2.0)
 	plot.save("image.svg")
 
+.. image:: _static/plot_image.svg
+
 Saving, rendering and matplotlib
 --------------------------------
 
