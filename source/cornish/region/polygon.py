@@ -19,6 +19,7 @@ from ..mapping import ASTFrame, ASTSkyFrame, ASTFrameSet
 from .. import _pyast_bridge as bridge
 from .._validation import as_integer
 from .._registry import register_region
+from ..exc import CornishError
 
 __all__ = ["ASTPolygon"]
 
@@ -327,7 +328,8 @@ class ASTPolygon(ASTRegion):
 		:param points: coordinate points, either as a list of coordinate pairs or two parallel ra,dec arrays
 		:param frame: the frame the points lie in, specified as an ``ASTSkyFrame`` object
 		:param expand_by: number of pixels (of 10 arcsec) to extend the polygon beyond the provided points;
-		  the hull is found to that resolution, so with little or no expansion a point on its edge may fall just outside
+		  the hull is found to that resolution, so with little or no expansion, or for a very thin
+		  set of points, a point on its edge may fall just outside
 		:raises ValueError: the points do not enclose an area
 		:returns: new ``ASTPolygon`` object
 		'''
@@ -380,14 +382,21 @@ class ASTPolygon(ASTRegion):
 		#  radians).
 		(centre,radius) = plist.getregiondisc()
 
+		#  A TAN projection puts a point at angle r from its centre at tan(r),
+		#  so the grid is sized from the tangent of the radius; it cannot show
+		#  points 90 degrees or more away.
+		if radius >= math.pi / 2:
+			raise ValueError("The points span a hemisphere or more; their hull cannot be found.")
+		radius = math.tan(radius) # from here on: the half-width of the tangent plane
+
 		#  Determine the number of pixels (M) along each size of the grid that
 		#  will produce pixels equal is size of ACC. If a non-zero value for M
 		#  has already been set, use it.
 		if M == 0 :
-		   M = int( 1 + 2.0*radius/ACC )
-		if M < 2:
-			raise ValueError("The points span less than the 10 arcsec grid used to find "
-			                 "their hull; they do not enclose an area.")
+		   if 2.0*radius < ACC:
+		      raise ValueError("The points span less than the 10 arcsec grid used to find "
+		                       "their hull; they do not enclose an area.")
+		   M = int( 2 + 2.0*radius/ACC )
 
 		#  Create a minimal set of FITS-WCS headers that describe a TAN
 		#  projection that projects the above circle into a square of M.M
@@ -424,8 +433,10 @@ class ASTPolygon(ASTRegion):
 		for (x,y) in zip( x_list, y_list ):
 		   ix = int( round( x ) )
 		   iy = int( round( y ) )
-		   if ix >= 1 and ix <= M and iy >= 1 and iy <= M:
-		      ar[ iy - 1, ix - 1 ] = 1
+		   if not (1 <= ix <= M and 1 <= iy <= M):
+		      raise CornishError(f"A point fell outside the {M} pixel grid used to find the hull "
+		                         f"(pixel {ix}, {iy}).")
+		   ar[ iy - 1, ix - 1 ] = 1
 
 		#  Create a Polygon representing the convex hull that encloses the
 		#  positions. This Polygon is defined in pixel coordinates within the

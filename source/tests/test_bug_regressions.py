@@ -153,13 +153,17 @@ def test_fromPointsOnSkyFrame_triangle_has_usable_bounds():
 	assert polygon.boundingCircle().radius < 1.3 * u.deg
 
 
-def test_fromPointsOnSkyFrame_disc_centre_outside_hull():
-	''' was: the complement of the hull when the centre of the points' disc lies outside it '''
-	points = np.array([[9.997567, 35.151299], [10.498138, 35.098225],
-	                   [9.828277, 34.759919], [9.727507, 34.898746]])
-	polygon = ASTPolygon.fromPointsOnSkyFrame(frame=ASTICRSFrame(), points=points)
+@pytest.mark.parametrize("points", [
+	# was: the complement of the hull, and (expanding about the disc centre) two points left out
+	pytest.param([[9.997567, 35.151299], [10.498138, 35.098225],
+	              [9.828277, 34.759919], [9.727507, 34.898746]], id="disc centre outside hull"),
+	# was: a point beyond the edge of the projection grid was silently dropped
+	pytest.param([[10.3898, 33.7892], [13.4638, 33.5238],
+	              [9.3501, 31.8323], [8.7313, 32.5264]], id="wide field"),
+])
+def test_fromPointsOnSkyFrame_holds_every_point(points):
+	polygon = ASTPolygon.fromPointsOnSkyFrame(frame=ASTICRSFrame(), points=np.array(points))
 	assert not polygon.isNegated
-	# was also: expansion about the disc centre left two of these outside
 	assert all(polygon.containsPoint(point) for point in points)
 	assert not polygon.containsPoint([190.0, -35.0])
 
