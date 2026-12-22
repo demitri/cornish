@@ -662,6 +662,16 @@ class SkyPlot(CornishPlot):
 	def _next_creation_sequence(self) -> int:
 		return 1 + max((layer["seq"] for layer in self._layers.values()), default=0)
 
+	def _warn_of_missing_points(self, layer_id: str, given: int) -> None:
+		''' A catalogue plotted with rows off the plot (or off the sky) says how many. '''
+		x1, y1, x2, y2 = self._gbox
+		shown = sum(x1 <= x <= x2 and y1 <= y <= y2
+		            for command in self._layers[layer_id]["commands"] if command["op"] == "mark"
+		            for x, y in zip(command["x"], command["y"]))
+		if shown < given:
+			logger.warning("Layer '%s': %d of %d points are not on this plot.",
+			               layer_id, given - shown, given)
+
 	def _warn_if_text_escapes_the_viewport(self, layer_id: str, commands) -> None:
 		'''
 		§4.4 fail-loud guard. The viewport crop stays (a *dynamic* margin would
@@ -927,9 +937,11 @@ class SkyPlot(CornishPlot):
 		settings = {"Colour(Markers)": resolved, "Size(Markers)": _positive(size, "size")}
 		layer_id = self._next_layer_id("points", name)
 		# ONE mark() call with the (2, n) array — not one call per point
-		return self._capture(layer_id, "points",
-		                     lambda: self._set_around(settings,
-		                                              lambda: self.astPlot.mark(coordinates, marker_code)))
+		self._capture(layer_id, "points",
+		              lambda: self._set_around(settings,
+		                                       lambda: self.astPlot.mark(coordinates, marker_code)))
+		self._warn_of_missing_points(layer_id, coordinates.shape[1])
+		return layer_id
 
 	@staticmethod
 	def _marker_code(marker) -> int:

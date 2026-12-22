@@ -288,10 +288,12 @@ def test_rotation_must_be_an_angle():
 def test_per_system_cards(system, ctype1, ctype2, extra):
 	plot = SkyPlot(extent=circle(), system=system, rotation=30)
 	cards = plot._cards
-	# rotated too, the plot is centred on the extent: AST reads the cards as meant
-	middle = plot._sky_at_gbox(0.5, 0.5)
-	assert plot.astPlot.getframe(Ast.CURRENT).distance(
-		middle, np.radians([cards["CRVAL1"], cards["CRVAL2"]])) < 1e-8
+	# rotated too, the plot is centred on the extent: AST reads the cards as meant.
+	# Compared in ICRS, where a wrong equinox cannot cancel out
+	frame = plot.astPlot.getframe(Ast.CURRENT)
+	middle = frame.convert(Ast.SkyFrame("System=ICRS")).tran(
+		plot._sky_at_gbox(0.5, 0.5).reshape(2, 1), True).reshape(2)
+	assert Ast.SkyFrame().distance(middle, np.radians([30.0, 45.0])) < 1e-6
 	assert cards["CTYPE1"] == ctype1 and cards["CTYPE2"] == ctype2
 	for key, value in extra.items():
 		assert cards[key] == value
@@ -1097,4 +1099,6 @@ def test_the_scale_bar_label_stands_beside_the_bar(latitude):
 def test_a_layer_with_nothing_on_the_plot_says_so(plot, caplog):
 	with caplog.at_level(logging.WARNING, logger="cornish"):
 		plot.addPoints(ra=[210.0], dec=[-45.0])
+		plot.addPoints(ra=[30.0, 210.0, 90.0], dec=[45.0, -45.0, 45.0])
 	assert "draws nothing" in caplog.text
+	assert "2 of 3 points are not on this plot" in caplog.text
