@@ -19,6 +19,7 @@ them emits the §3.7 two-channel diagnostic — an SVG comment *and* a logged
 warning — so a degraded render is always visible and never silent.
 '''
 
+import hashlib
 import logging
 import math
 import struct
@@ -205,6 +206,11 @@ def array_to_png_data_uri(data, *, vmin: Optional[float] = None,
 	return f"data:image/png;base64,{encoded}"
 
 
+def text_rotation(up_x, up_y) -> float:
+	''' §4.2: the clockwise rotation, in degrees, of text whose up vector is (up_x, up_y). '''
+	return math.atan2(float(up_x), float(up_y)) * 180.0 / math.pi
+
+
 # ---------------------------------------------------------------------------
 # the renderer
 # ---------------------------------------------------------------------------
@@ -359,6 +365,16 @@ class SVGRenderer:
 
 	# -- rendering -----------------------------------------------------
 
+	def _clip_rect(self) -> str:
+		return (f'<rect x="{_number(self.px(self._x1))}" y="{_number(self.py(self._y2))}" '
+		        f'width="{_number(self._scale * (self._x2 - self._x1))}" '
+		        f'height="{_number(self._scale * (self._y2 - self._y1))}"/>')
+
+	@property
+	def _clip_id(self) -> str:
+		''' Named after the rectangle: inline SVGs in one page share their ids. '''
+		return f"{CLIP_PATH_ID}-{hashlib.sha256(self._clip_rect().encode()).hexdigest()[:10]}"
+
 	def render(self) -> str:
 		''' The SVG document as a string. '''
 		lines = []
@@ -369,11 +385,7 @@ class SVGRenderer:
 		# grid lines, marks and images clip to the gbox; text is deliberately
 		# unclipped, because AST places labels OUTSIDE it (that is what margin
 		# is for) — matching astplot-js's bridge (§4.4)
-		lines.append(f'<defs><clipPath id="{CLIP_PATH_ID}">'
-		             f'<rect x="{_number(self.px(self._x1))}" y="{_number(self.py(self._y2))}" '
-		             f'width="{_number(self._scale * (self._x2 - self._x1))}" '
-		             f'height="{_number(self._scale * (self._y2 - self._y1))}"/>'
-		             f'</clipPath></defs>')
+		lines.append(f'<defs><clipPath id="{self._clip_id}">{self._clip_rect()}</clipPath></defs>')
 
 		if self._background is not None:
 			lines.append(f'<rect x="0" y="0" width="{_number(self._width)}" '
@@ -458,7 +470,7 @@ class SVGRenderer:
 		dash_attribute = f' stroke-dasharray="{dash}"' if dash else ""
 		return [f'<polyline points="{points}" fill="none" stroke="{_escape_attribute(colour)}" '
 		        f'stroke-width="{_number(stroke_px)}"{dash_attribute} '
-		        f'clip-path="url(#{CLIP_PATH_ID})"/>']
+		        f'clip-path="url(#{self._clip_id})"/>']
 
 	def _render_mark(self, command: dict, state: dict, diagnostics: list) -> list:
 		colour = self._colour(state["colour"], diagnostics)
@@ -472,7 +484,7 @@ class SVGRenderer:
 			                                      radius, stroke_attributes, colour, diagnostics))
 		if not elements:
 			return []
-		return [f'<g clip-path="url(#{CLIP_PATH_ID})">'] + elements + ["</g>"]
+		return [f'<g clip-path="url(#{self._clip_id})">'] + elements + ["</g>"]
 
 	def _render_text(self, command: dict, state: dict, diagnostics: list) -> list:
 		colour = self._colour(state["colour"], diagnostics)
@@ -488,7 +500,7 @@ class SVGRenderer:
 		# §4.2: in SVG's Y-down frame the rotation is atan2(upx, upy). The
 		# 180/pi factor is written out rather than using math.degrees so this
 		# stays clear of the package's coordinate-conversion gate.
-		angle = math.atan2(float(up_x), float(up_y)) * 180.0 / math.pi
+		angle = text_rotation(up_x, up_y)
 		transform = ""
 		if abs(angle) > 1e-9:
 			transform = (f' transform="rotate({_number(angle)},'
@@ -514,7 +526,7 @@ class SVGRenderer:
 		bottom = self.py(min(command["y1"], command["y2"]))
 		return [f'<image x="{_number(left)}" y="{_number(top)}" '
 		        f'width="{_number(right - left)}" height="{_number(bottom - top)}" '
-		        f'preserveAspectRatio="none" clip-path="url(#{CLIP_PATH_ID})" '
+		        f'preserveAspectRatio="none" clip-path="url(#{self._clip_id})" '
 		        f'href="{_escape_attribute(command["href"])}"/>']
 
 

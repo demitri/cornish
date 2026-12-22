@@ -53,8 +53,12 @@ def build_golden2() -> dict:
 
 
 def build_golden3() -> dict:
-	''' All-sky AIT, galactic. '''
-	return SkyPlot(all_sky=True, system="GALACTIC").document()
+	'''
+	All-sky AIT, galactic. Centred at l = 10 so that no labelled meridian is the
+	map's edge: there both edges are that meridian, and whether AST labels one or
+	both differs between platforms.
+	'''
+	return SkyPlot(all_sky=True, system="GALACTIC", center=[10.0, 0.0]).document()
 
 
 GOLDEN_BUILDERS = {

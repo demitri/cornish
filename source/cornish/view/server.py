@@ -482,8 +482,10 @@ def serve(registry: Optional[PlotRegistry] = None, *, port: int = DEFAULT_PORT,
 
 	:param registry: the registry to serve; a fresh one is created when omitted
 	:param port: TCP port; 0 picks a free one (useful in tests)
-	:param token: bearer token for writes; ``None`` disables write auth entirely
+	:param token: bearer token for writes; ``None`` reads (or creates) the token file
 	'''
+	if token is None:
+		token = read_or_create_token()
 	server = ViewServer((BIND_HOST, port), _Handler, registry or PlotRegistry(), token)
 	thread = threading.Thread(target=server.serve_forever, name="cornish-view", daemon=True)
 	server._thread = thread

@@ -228,6 +228,19 @@ test("apply rejects an unknown major version and accepts an unknown minor", () =
 	view.apply(envelope({ cornish_view: "1.9" }));   // §3.7: unknown minor is fine
 });
 
+test("apply rejects a malformed command and keeps what it had", () => {
+	const view = new CornishView(makeSVG());
+	view.apply(envelope());
+	const text = { op: "text", text: "x", x: 0, y: 0, just: "CC", up: [0, 1] };
+	for (const bad of [{ ...text, just: "ZZ" }, { op: "line", x: [0, 1], y: [0] },
+		{ op: "mark", x: [NaN], y: [0], marker: 4 }]) {
+		assert.throws(() => view.apply(envelope({ commands: [bad] })), EnvelopeFormatError);
+		assert.throws(() => view.apply({ cornish_view: "1.0", type: "draw_stream", canvas: CANVAS,
+			layers: [{ id: "a", commands: [bad] }] }), EnvelopeFormatError);
+	}
+	assert.deepEqual(Array.from(view.layers.keys()), ["grid"]);
+});
+
 test("apply rejects a wrong document type", () => {
 	const view = new CornishView(makeSVG());
 	assert.throws(() => view.apply(envelope({ type: "plot_spec" })), EnvelopeFormatError);

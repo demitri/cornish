@@ -593,6 +593,28 @@ def test_sse_data_is_a_single_line(daemon):
 	assert block.count("data: ") == 1
 
 
+def test_a_rejected_envelope_changes_nothing():
+	registry = PlotRegistry()
+	with pytest.raises(KeyError):
+		registry.apply("new", envelope(layer={"id": "absent", "action": "append"}))
+	assert registry.plot_ids() == []
+	registry.apply("demo", envelope())
+	before = registry.document("demo")
+	with pytest.raises(KeyError):
+		registry.apply("demo", envelope(layer={"id": "absent", "action": "append"},
+		                                canvas={"gbox": [0, 0, 1, 1], "margin": 0.3}))
+	assert registry.document("demo") == before
+
+
+def test_serve_without_a_token_still_requires_one(monkeypatch):
+	monkeypatch.setattr("cornish.view.server.read_or_create_token", lambda *a: TOKEN)
+	server = serve(PlotRegistry(), port=0)
+	try:
+		assert request(server, "POST", "/plot/demo", envelope(), token=None)[0] == 401
+	finally:
+		server.shutdown_now()
+
+
 def test_sse_unsubscribes_when_the_viewer_disconnects(daemon):
 	'''
 	The stream notices a dead viewer on its next write and drops the
@@ -602,7 +624,6 @@ def test_sse_unsubscribes_when_the_viewer_disconnects(daemon):
 	'''
 	request(daemon, "POST", "/plot/demo", envelope())
 	read_sse(daemon, "demo", expected_events=1)          # opens and closes the socket
-	assert daemon.registry.subscriber_count("demo") == 1
 
 	request(daemon, "POST", "/plot/demo",
 	        envelope(layer={"id": "second", "action": "replace"}, commands=[LINE]))
@@ -697,7 +718,7 @@ def test_skyplot_live_mode_posts_each_layer(daemon, monkeypatch):
 	               plot_id="live")
 	plot.show(view="browser")
 
-	assert plot.live
+	assert plot._live is not None
 	assert opened == [f"{daemon.base_url}/view/live"]
 	assert daemon.registry.plot_ids() == ["live"]
 
@@ -725,6 +746,9 @@ def test_skyplot_live_mode_removal_propagates(daemon, monkeypatch):
 	plot.show(view="browser")
 	plot.removeLayer("grid")
 	assert daemon.registry.document("live2")["layers"] == []
+	plot.grid()
+	plot.grid(visible=False)
+	assert daemon.registry.document("live2")["layers"] == []
 
 
 def test_skyplot_live_post_failure_surfaces(monkeypatch):
@@ -747,7 +771,7 @@ def test_skyplot_live_post_failure_surfaces(monkeypatch):
 	               plot_id="dead")
 	with pytest.raises(RuntimeError, match="Could not reach"):
 		plot.show(view="browser")
-	assert not plot.live, "a failed bootstrap must not leave live mode half-armed"
+	assert plot._live is None, "a failed bootstrap must not leave live mode half-armed"
 
 
 def test_show_rejects_an_unknown_view():

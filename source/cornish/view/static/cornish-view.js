@@ -13,6 +13,7 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 const SCHEMA_MAJOR = 1;
 const CLIP_PATH_ID = "cornish-gbox";
+let viewCount = 0;     // several views in one page share its ids
 
 /** Line style → stroke-dasharray, in multiples of the stroke width (§4.2). */
 const DASH_PATTERNS = {
@@ -113,6 +114,7 @@ export class CornishView {
 		if (!svgElement) throw new EnvelopeFormatError("CornishView needs a target <svg> element.");
 		this.svg = svgElement;
 		this.options = options;
+		this.clipId = `${CLIP_PATH_ID}-view-${++viewCount}`;
 		this.document = svgElement.ownerDocument || (typeof document !== "undefined" ? document : null);
 		if (!this.document) throw new EnvelopeFormatError("No DOM document is available.");
 		this.clear();
@@ -170,9 +172,35 @@ export class CornishView {
 		}
 	}
 
+	/** The checks the Python codec makes on the ops this renderer draws (§3.3). */
+	_checkCommands(commands) {
+		const finite = (value) => typeof value === "number" && Number.isFinite(value);
+		commands.forEach((command, index) => {
+			const fail = (what) => { throw new EnvelopeFormatError(`commands[${index}]: ${what}`); };
+			if (!command || typeof command.op !== "string") fail("needs an 'op'.");
+			if (command.op === "line" || command.op === "mark") {
+				const { x, y } = command;
+				if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length
+					|| !x.every(finite) || !y.every(finite)) fail("'x' and 'y' must be equal arrays of numbers.");
+			} else if (command.op === "text") {
+				if (typeof command.text !== "string" || !finite(command.x) || !finite(command.y)) {
+					fail("a text needs 'text', 'x' and 'y'.");
+				}
+				if (!/^[TCBM][LCR]$/.test(command.just)) fail(`'${command.just}' is not a legal justification.`);
+				if (!Array.isArray(command.up) || command.up.length !== 2 || !command.up.every(finite)) {
+					fail("'up' must be a 2-vector.");
+				}
+			}
+		});
+	}
+
 	_applyDocument(body) {
 		if (!body.canvas) throw new EnvelopeFormatError("A document requires a 'canvas'.");
 		if (!Array.isArray(body.layers)) throw new EnvelopeFormatError("'layers' must be an array.");
+		// checked before anything is cleared: a rejected body changes nothing
+		body.layers.forEach((layer) => {
+			if (layer && Array.isArray(layer.commands)) this._checkCommands(layer.commands);
+		});
 		this.clear();
 		this.canvas = body.canvas;
 		const seen = new Set();
@@ -198,6 +226,7 @@ export class CornishView {
 	}
 
 	_applyEnvelope(body, hasLayer) {
+		if (Array.isArray(body.commands)) this._checkCommands(body.commands);
 		const canvasChanged = Boolean(body.canvas);
 		if (canvasChanged) this.canvas = body.canvas;
 
@@ -312,7 +341,7 @@ export class CornishView {
 
 		const defs = this._element("defs");
 		const clip = this._element("clipPath");
-		clip.setAttribute("id", CLIP_PATH_ID);
+		clip.setAttribute("id", this.clipId);
 		const rect = this._element("rect");
 		rect.setAttribute("x", formatNumber(this._px(geometry.x1, geometry)));
 		rect.setAttribute("y", formatNumber(this._py(geometry.y2, geometry)));
@@ -453,7 +482,7 @@ export class CornishView {
 		element.setAttribute("stroke-width", formatNumber(strokePx));
 		const dash = this._dash(state.style, strokePx);
 		if (dash) element.setAttribute("stroke-dasharray", dash);
-		element.setAttribute("clip-path", `url(#${CLIP_PATH_ID})`);
+		element.setAttribute("clip-path", `url(#${this.clipId})`);
 		return element;
 	}
 
@@ -467,7 +496,7 @@ export class CornishView {
 			code = 6;
 		}
 		const wrapper = this._element("g");
-		wrapper.setAttribute("clip-path", `url(#${CLIP_PATH_ID})`);
+		wrapper.setAttribute("clip-path", `url(#${this.clipId})`);
 		for (let index = 0; index < command.x.length; index += 1) {
 			const cx = this._px(command.x[index], geometry);
 			const cy = this._py(command.y[index], geometry);
@@ -576,7 +605,7 @@ export class CornishView {
 		element.setAttribute("width", formatNumber(right - left));
 		element.setAttribute("height", formatNumber(bottom - top));
 		element.setAttribute("preserveAspectRatio", "none");
-		element.setAttribute("clip-path", `url(#${CLIP_PATH_ID})`);
+		element.setAttribute("clip-path", `url(#${this.clipId})`);
 		element.setAttribute("href", command.href);
 		return element;
 	}

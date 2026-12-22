@@ -116,9 +116,9 @@ def flask_blueprint(registry: Optional[PlotRegistry] = None, *,
 		# an unknown id still returns 200: the page subscribes and waits
 		return _static_response(flask, "viewer.html", "text/html")
 
-	@blueprint.route("/static/<path:name>", methods=["GET"])
-	def static_asset(name):
-		return _static_response(flask, name, None)
+	@blueprint.route("/static/cornish-view.js", methods=["GET"])
+	def static_asset():
+		return _static_response(flask, "cornish-view.js", "text/javascript")
 
 	@blueprint.route("/plot/<plot_id>", methods=["POST"])
 	def post_plot(plot_id):

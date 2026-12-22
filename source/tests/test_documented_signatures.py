@@ -37,6 +37,10 @@ from cornish.mapping.frame.spec_frame import SpecFrame
 from cornish.mapping.frame.time_frame import ASTTimeFrame
 from cornish.plot.cornish import CornishPlot
 from cornish.plot.matplotlib import SkyPlot
+from cornish.plot import FontMetrics, GrfSequence, SVGRenderer
+from cornish.plot.sky import SkyPlot as SkyPlotV2
+from cornish.view.registry import PlotRegistry, Subscription
+from cornish.view import server as view_server
 
 HEADER = {"NAXIS": 2, "NAXIS1": 512, "NAXIS2": 256,
           "CRPIX1": 256.5, "CRPIX2": 128.5, "CRVAL1": 30.0, "CRVAL2": 45.0,
@@ -151,6 +155,14 @@ CASES = {
 	"ListSink()": (ListSink, lambda t: ListSink()),
 	"ListSource(string)": (ListSource, lambda t: ListSource("a\nb")),
 	"SkyPlot(extent,figsize)": (SkyPlot, lambda t: SkyPlot(extent=circle(), figsize=(4.0, 4.0))),
+	"SkyPlot(extent)": (SkyPlotV2, lambda t: SkyPlotV2(extent=circle())),
+	"SkyPlot(all_sky)": (SkyPlotV2, lambda t: SkyPlotV2(all_sky=True)),
+	"SkyPlot.fromFITSHeader": (SkyPlotV2, lambda t: SkyPlotV2.fromFITSHeader(dict(HEADER, NAXIS2=512))),
+	"GrfSequence()": (GrfSequence, lambda t: GrfSequence()),
+	"FontMetrics()": (FontMetrics, lambda t: FontMetrics()),
+	"SVGRenderer(document)": (SVGRenderer, lambda t: SVGRenderer(SkyPlotV2(extent=circle()).document())),
+	"PlotRegistry()": (PlotRegistry, lambda t: PlotRegistry()),
+	"Subscription(plot_id)": (Subscription, lambda t: Subscription("demo")),
 }
 
 # classes that document no way to construct them
@@ -160,6 +172,7 @@ NO_DOCUMENTED_SIGNATURE = {
 	ASTTimeFrame: "placeholder: __init__ raises NotImplementedError",
 	CornishPlot: "empty base of SkyPlot",
 	SpecFrame: "placeholder, not exported",
+	view_server.ViewServer: "made by serve()",
 }
 
 # (class, member) -> exception, applying to that class and its subclasses. Most
@@ -193,6 +206,7 @@ RAISES = {
 	(ASTFITSChannel, "cardForKeyword"): ValueError,
 	(ASTFITSChannel, "valueForKeyword"): ValueError,
 	(SkyPlot, "addPoints"): ValueError,
+	(SkyPlotV2, "addPoints"): ValueError,
 }
 
 # (case, member) -> exception: what depends on the object's contents
@@ -204,6 +218,7 @@ for case in ("Moc()", "Moc(ast_object)"):                        # empty, no ord
 for case in ("Moc()", "Moc(max_order)", "Moc(ast_object)", "Moc(max_order,min_order)"):  # empty coverage
 	for member in ("boundaryPointMesh", "boundingCircle", "interiorPointMesh"):
 		CASE_RAISES[case, member] = ValueError
+CASE_RAISES["SkyPlot(all_sky)", "addCompass"] = ValueError      # both corners are off the sky
 for case in ("FITSChannel()", "FITSChannel(ast_object)"):       # empty header
 	CASE_RAISES[case, "boundingCircle"] = IncompleteHeader
 	CASE_RAISES[case, "boundingPolygon"] = FrameNotFoundException
@@ -233,6 +248,14 @@ def public_nullary_members(cls):
 			if all(p.default is not p.empty or p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)
 			       for p in parameters):
 				yield name, False
+
+
+@pytest.fixture(autouse=True)
+def no_viewer(monkeypatch):
+	''' SkyPlot.show() must neither start a daemon nor open a browser here. '''
+	monkeypatch.setattr(view_server, "ensure_daemon", lambda: ("http://127.0.0.1:9", "token"))
+	monkeypatch.setattr(SkyPlotV2, "_live_post", lambda self, body: None)
+	monkeypatch.setattr("webbrowser.open", lambda url: True)
 
 
 @pytest.fixture(autouse=True)

@@ -1,6 +1,6 @@
 # Plotting v2 and `cornish-view` (SPEC-09 stages 0–1)
 
-Implemented on branch `claude/spec-09a` against the frozen design
+Built to the frozen design
 `local_development/2026-07-09 Claude Fable project review/specs/SPEC-09A_plotting_design.md`.
 That document remains the source of truth; this file records what a fresh
 session needs in order not to break it.
@@ -36,6 +36,19 @@ layout server-side; no consumer measures text or places labels.
 
 ## Conventions a fresh session would otherwise violate
 
+- **A sky frame may carry latitude first** (a `DEC`, `RA` header). AST's circle
+  centres and positions are then `(lat, lon)`. Whatever in `sky.py` means
+  "longitude" goes through `_swap_if_latitude_first` (`ra=`/`dec=`, compass,
+  scale bar) or converts through AST to a longitude-first frame (the extent's
+  centre). Bare `points=` stay in the frame's native order, as everywhere in
+  cornish. AST's `Frame.offset2` is wrong on a latitude-first frame.
+- **AST takes a polygon's inside from the order of its vertices.** The outside
+  winding outlines everything but the polygon, so in a finite plot the outline
+  includes the frame border in the region's colour; in an all-sky plot the two
+  windings look alike.
+- **A scale bar must lie wholly inside the plot**: a clipped bar reads as a
+  shorter angle than its label.
+
 - **No transport imports under `cornish/plot/`**, module-level or function-local.
   Gate: `test_plot_package_imports_no_transport`. Exactly two function bodies are
   allowlisted (`SkyPlot.show`, `SkyPlot._live_post`); a third fails the gate.
@@ -63,6 +76,8 @@ layout server-side; no consumer measures text or places labels.
   Every one emits BOTH §3.7 channels (SVG comment + logged warning). Never make
   one silent, and never turn one into a hard error: they are what let a 1.0
   consumer survive a 1.1 producer.
+- **An all-sky golden must not have a labelled meridian on the map's edge**:
+  whether AST labels one edge or both differs between platforms.
 - **Golden fixtures are never refreshed silently.** `--regenerate-goldens` only,
   and read the printed diff — a changed label set means the layout changed.
   Regenerating invalidates astplot-js's vendored copy.

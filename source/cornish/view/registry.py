@@ -200,7 +200,10 @@ class PlotRegistry:
 
 	def _apply_envelope(self, plot_id: str, envelope: dict):
 		canvas = envelope.get("canvas")
-		plot = self._plots.get(plot_id)
+		stored = self._plots.get(plot_id)
+		# applied to a copy, which replaces the stored plot only if nothing raises
+		plot = None if stored is None else dict(stored, layers={
+			layer_id: dict(layer) for layer_id, layer in stored["layers"].items()})
 
 		if plot is None:
 			if canvas is None:
@@ -209,7 +212,6 @@ class PlotRegistry:
 				raise KeyError(f"No plot '{plot_id}': the envelope that creates a plot must "
 				               "carry a canvas.")
 			plot = {"canvas": dict(canvas), "layers": {}, "sequence": 0, "revision": 0}
-			self._plots[plot_id] = plot
 		elif canvas is not None:
 			# a later canvas fully replaces the stored one and dirties every layer
 			plot["canvas"] = dict(canvas)
@@ -219,6 +221,7 @@ class PlotRegistry:
 			self._apply_layer(plot, layer_spec, envelope.get("commands"))
 
 		plot["revision"] += 1
+		self._plots[plot_id] = plot
 		return plot["revision"], "envelope", envelope
 
 	def _apply_layer(self, plot: dict, layer_spec: dict, commands) -> None:

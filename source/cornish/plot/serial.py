@@ -304,8 +304,10 @@ class GrfSequence:
 			normalized = normalize_palette_entry(colour)
 		except (TypeError, ValueError):
 			return -1
-		for index, entry in enumerate(self._palette):
-			if entry == normalized:
+		# only the entries grown here are reused: a base-palette index is a
+		# theme slot, which a viewer may repaint, and this colour was stated
+		for index in range(self._base_palette_size, len(self._palette)):
+			if self._palette[index] == normalized:
 				return index
 		self._palette.append(normalized)
 		return len(self._palette) - 1

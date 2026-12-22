@@ -284,12 +284,14 @@ class SkyPlot(CornishPlot):
 			raise TypeError("'extent' must be an ASTRegion covering the area to plot; "
 			                f"got {type(extent).__name__}.")
 
-		circle = extent if isinstance(extent, ASTCircle) else extent.boundingCircle()
+		# boundingCircle() also for a circle: it refuses a negated one, which
+		# covers everything OUTSIDE the disc its centre and radius describe
+		circle = extent.boundingCircle()
 		if not bridge.is_sky(circle.astObject):
 			raise ValueError("SkyPlot requires an extent defined in a sky frame (got a region "
 			                 f"on a '{bridge.current_frame_of(circle.astObject).Class}' frame).")
 
-		centre = (float(circle.center[0]), float(circle.center[1]))
+		centre = (float(circle.center[0]), float(circle.center[1]))     # the frame's own axis order
 		radius_deg = float(circle.radius.to_value(u.deg))
 		if not all(math.isfinite(value) for value in (*centre, radius_deg)):
 			# v1 logged a warning here and proceeded to a guaranteed downstream
@@ -396,21 +398,20 @@ class SkyPlot(CornishPlot):
 	@staticmethod
 	def _convert_centre(centre, extent_frame, display_system: SkySystem):
 		'''
-		Convert the bounding-circle centre into the display system.
+		Convert the bounding-circle centre to ``(longitude, latitude)`` degrees
+		in the display system, as the synthetic header's cards state it.
 
-		The centre comes back in the extent frame's own system. Writing e.g.
-		``RA---TAN`` cards around a galactic-longitude CRVAL would be silent
-		mislabelling — the bug class this constructor refuses everywhere.
+		*centre* is in the extent frame's own system, equinox and axis order (a
+		``DEC``, ``RA`` header makes a latitude-first frame), so it is always
+		converted: a frame of the same system may still have another equinox.
+		The target's default equinox is the one :data:`SYSTEM_CARDS` writes.
 		'''
-		extent_system = getattr(extent_frame, "System", None)
-		if extent_system == display_system.value:
-			return centre
-
 		target = Ast.SkyFrame(f"System={display_system.value}")
 		conversion = extent_frame.convert(target)
 		if conversion is None:
-			raise ValueError(f"AST found no conversion from the extent's '{extent_system}' frame "
-			                 f"to the requested display system '{display_system}'.")
+			raise ValueError(f"AST found no conversion from the extent's "
+			                 f"'{getattr(extent_frame, 'System', None)}' frame to the requested "
+			                 f"display system '{display_system}'.")
 		radians = bridge.to_frame_units(np.asarray(centre, dtype=float), extent_frame, squeeze=True)
 		converted = conversion.tran(radians.reshape(2, 1), True)
 		degrees = bridge.from_frame_units(converted.reshape(2), target)
@@ -424,6 +425,7 @@ class SkyPlot(CornishPlot):
 		:param synthetic_description: describes the synthetic header being built (e.g. "projection 'ZZZ' / system ICRS"), used to turn an AST read failure into an actionable ValueError. ``None`` on the ``fromFITSHeader`` path, where the header is the caller's own and its own exception types are more informative.
 		'''
 		naxis1, naxis2 = naxis
+		self._naxis1, self._naxis2 = naxis
 
 		self._frameset = self._frameset_from_cards(cards, synthetic_description)
 		self._aspect = aspect
@@ -527,20 +529,27 @@ class SkyPlot(CornishPlot):
 		if kind in FIXED_LAYER_IDS:
 			if name is not None:
 				raise ValueError(f"The '{kind}' layer has a fixed id and takes no 'name'.")
-			return FIXED_LAYER_IDS[kind]
+			layer_id = FIXED_LAYER_IDS[kind]
+			self._refuse_other_kind(layer_id, kind)
+			return layer_id
 
 		if name is not None:
 			name = str(name)
 			if not ID_PATTERN.match(name):
 				raise ValueError(f"'{name}' is not a legal layer name (must match {ID_PATTERN.pattern}).")
-			existing = self._layers.get(name)
-			if existing is not None and existing["kind"] != kind:
-				raise ValueError(f"Layer '{name}' already exists with kind '{existing['kind']}'; "
-				                 f"refusing to replace it with a '{kind}' layer.")
+			self._refuse_other_kind(name, kind)
 			return name
 
 		self._layer_sequence += 1
+		while f"{kind}-{self._layer_sequence}" in self._layers:     # a caller's name may look automatic
+			self._layer_sequence += 1
 		return f"{kind}-{self._layer_sequence}"
+
+	def _refuse_other_kind(self, layer_id: str, kind: str) -> None:
+		existing = self._layers.get(layer_id)
+		if existing is not None and existing["kind"] != kind:
+			raise ValueError(f"Layer '{layer_id}' already exists with kind '{existing['kind']}'; "
+			                 f"refusing to replace it with a '{kind}' layer.")
 
 	def _capture(self, layer_id: str, kind: str, draw) -> str:
 		'''
@@ -568,7 +577,7 @@ class SkyPlot(CornishPlot):
 	def _push_live(self, layer_id: str) -> None:
 		''' In live mode, send this one layer's envelope to the daemon. '''
 		if self._live is not None:
-			self._live_post(self.envelope_for(layer_id))
+			self._live_post(self._envelope_for(layer_id))
 
 	def _next_creation_sequence(self) -> int:
 		return 1 + max((layer["seq"] for layer in self._layers.values()), default=0)
@@ -683,6 +692,14 @@ class SkyPlot(CornishPlot):
 			                 f"{[int(member) for member in LineStyle]} (see cornish.enums.LineStyle).")
 		return value
 
+	def _swap_if_latitude_first(self, position):
+		'''
+		*position* with its two axes exchanged when the plot's frame carries
+		latitude first (a ``DEC``, ``RA`` header), unchanged otherwise. It turns
+		the plot's native order into ``(longitude, latitude)`` and back.
+		'''
+		return position[::-1] if int(self.astPlot.get("LatAxis")) == 1 else position
+
 	# ------------------------------------------------------------------
 	# drawing methods (§2.4)
 	# ------------------------------------------------------------------
@@ -709,8 +726,10 @@ class SkyPlot(CornishPlot):
 
 		:returns: the layer id, ``'grid'``
 		'''
+		self._refuse_other_kind("grid", "grid")
 		if not visible:
-			self._layers.pop("grid", None)
+			if "grid" in self._layers:
+				self.removeLayer("grid")     # which tells a live viewer too
 			return "grid"
 
 		resolved = self._resolve_colour(colour, color, GRID_COLOUR)
@@ -720,7 +739,7 @@ class SkyPlot(CornishPlot):
 			"Style(Grid)": self._line_style(style),
 			"Width(Grid)": float(width),
 		}
-		return self._capture("grid", "grid",
+		return self._capture(self._next_layer_id("grid", None), "grid",
 		                     lambda: self._set_around(settings, self.astPlot.grid))
 
 	def addRegionOutline(self, region: Union[ASTRegion, Ast.Region], *,
@@ -809,7 +828,9 @@ class SkyPlot(CornishPlot):
 				stacked = u.Quantity([u.Quantity(ra, u.deg), u.Quantity(dec, u.deg)])
 			else:
 				stacked = np.stack([np.asarray(ra), np.asarray(dec)])
-			coordinates = bridge.to_frame_units(stacked, self.astPlot,
+			# ra and dec are named, so they follow the frame's axis order;
+			# bare 'points' are in the frame's native order, as everywhere
+			coordinates = bridge.to_frame_units(self._swap_if_latitude_first(stacked), self.astPlot,
 			                                    parallel_axes=(True if np.ndim(ra) > 0 else None))
 		else:
 			try:
@@ -931,19 +952,34 @@ class SkyPlot(CornishPlot):
 
 		# offset2's position angle is measured from +axis-2 toward +axis-1:
 		# 0 is due north, pi/2 due east [verified]
-		_, north = frame.offset2(anchor, 0.0, length_radians)
-		_, east = frame.offset2(anchor, math.pi / 2, length_radians)
+		north = self._offset(anchor, 0.0, length_radians)
+		east = self._offset(anchor, math.pi / 2, length_radians)
 
 		resolved = self._resolve_colour(colour, color, FOREGROUND_COLOUR)
 		settings = {"Colour(Curves)": resolved, "Colour(Strings)": resolved}
 
+		# arrowheads and letters are placed in graphics coordinates, from the
+		# direction in which each arm arrives at its tip
+		heads, letters = [], []
+		for letter, angle, tip in (("N", 0.0, north), ("E", math.pi / 2, east)):
+			end = self._graphics_of(tip)
+			before = self._graphics_of(self._offset(anchor, angle, 0.95 * length_radians))
+			along = (end - before) / np.linalg.norm(end - before)
+			across = np.array([-along[1], along[0]])
+			for side in (1.0, -1.0):
+				heads.append((self._sky_of(end - 0.022 * along + side * 0.01 * across), tip))
+			letters.append((letter, self._sky_of(end + 0.03 * along)))
+
 		def draw():
 			self.astPlot.curve(anchor, north)
 			self.astPlot.curve(anchor, east)
-			self.astPlot.text("N", north, [0.0, 1.0], "CC")
-			self.astPlot.text("E", east, [0.0, 1.0], "CC")
+			for start, tip in heads:
+				self.astPlot.curve(start, tip)
+			for letter, position_of_letter in letters:
+				self.astPlot.text(letter, position_of_letter, [0.0, 1.0], "CC")
 
-		return self._capture("compass", "compass", lambda: self._set_around(settings, draw))
+		layer_id = self._next_layer_id("compass", None)
+		return self._capture(layer_id, "compass", lambda: self._set_around(settings, draw))
 
 	def _compass_anchor(self, position, length, frame):
 		'''
@@ -973,7 +1009,7 @@ class SkyPlot(CornishPlot):
 			anchor = self._sky_at_gbox(x1 + fraction_x * (x2 - x1), y1 + 0.88 * (y2 - y1))
 			if anchor is None:
 				continue
-			if self._arms_stay_inside(anchor, length_radians, frame):
+			if self._arms_stay_inside(anchor, length_radians):
 				return anchor, length_radians
 
 		raise ValueError("A compass could not be placed: the north/east arms leave the plot at "
@@ -994,12 +1030,24 @@ class SkyPlot(CornishPlot):
 	#: wildly outside or fails to map at all.
 	_COMPASS_EDGE_TOLERANCE = 0.005
 
-	def _arms_stay_inside(self, anchor, length_radians, frame) -> bool:
+	def _offset(self, anchor, position_angle: float, length_radians: float):
+		'''
+		The point *length_radians* from *anchor* along *position_angle* (0 is
+		north, pi/2 east), both points in the plot's native axis order.
+
+		Computed on a longitude-first frame: AST's ``offset2`` gives a wrong
+		point on a latitude-first one.
+		'''
+		_, tip = Ast.SkyFrame().offset2(self._swap_if_latitude_first(anchor),
+		                                position_angle, length_radians)
+		return self._swap_if_latitude_first(np.asarray(tip))
+
+	def _arms_stay_inside(self, anchor, length_radians) -> bool:
 		x1, y1, x2, y2 = self._gbox
 		slack_x = self._COMPASS_EDGE_TOLERANCE * (x2 - x1)
 		slack_y = self._COMPASS_EDGE_TOLERANCE * (y2 - y1)
 		for angle in (0.0, math.pi / 2):
-			_, tip = frame.offset2(anchor, angle, length_radians)
+			tip = self._offset(anchor, angle, length_radians)
 			graphics = self._gbox_at_sky(tip)
 			if graphics is None:
 				return False
@@ -1019,6 +1067,20 @@ class SkyPlot(CornishPlot):
 			                 "or scale-bar length cannot be derived; pass length= explicitly.")
 		frame = bridge.current_frame_of(self.astPlot)
 		return float(frame.distance(first, second))
+
+	def _graphics_of(self, position):
+		''' The gbox point of a sky position that must be on the plot's sky. '''
+		point = self._gbox_at_sky(position)
+		if point is None:
+			raise ValueError("Part of this annotation falls off the sky of the projection.")
+		return point
+
+	def _sky_of(self, point):
+		''' The sky position of a gbox point that must be on the plot's sky. '''
+		position = self._sky_at_gbox(point[0], point[1])
+		if position is None:
+			raise ValueError("Part of this annotation falls off the sky of the projection.")
+		return position
 
 	def _sky_at_gbox(self, x: float, y: float):
 		''' Inverse-map a gbox point to sky coordinates (radians), or ``None``. '''
@@ -1051,13 +1113,11 @@ class SkyPlot(CornishPlot):
 		if not math.isfinite(length_radians) or length_radians <= 0:
 			raise ValueError(f"'length' must be a positive angle; got {length}.")
 
-		x1, y1, x2, y2 = self._gbox
-		start, finish, midpoint = self.scaleBarEndpoints(length_radians)
-
-		field_width = self._gbox_span_to_radians(x2 - x1)
+		field_width = self._gbox_span_to_radians(self._gbox[2] - self._gbox[0])
 		if length_radians > field_width:
 			raise ValueError(f"A {length} bar is longer than the plotted field "
 			                 f"({field_width * 180 / math.pi:.4g} deg across).")
+		start, finish, midpoint = self._place_scale_bar(length_radians)
 
 		if label is None:
 			label = format(length)
@@ -1065,13 +1125,48 @@ class SkyPlot(CornishPlot):
 		resolved = self._resolve_colour(colour, color, FOREGROUND_COLOUR)
 		settings = {"Colour(Curves)": resolved, "Colour(Strings)": resolved}
 
+		first, last = self._graphics_of(start), self._graphics_of(finish)
+		along = (last - first) / np.linalg.norm(last - first)
+		across = 0.012 * np.array([-along[1], along[0]])
+		ticks = [(self._sky_of(end - across), self._sky_of(end + across)) for end in (first, last)]
+		# the label runs along the bar, just clear of it on its upper (or left) side
+		up_vector = np.array([-along[1], along[0]])
+		if up_vector[1] < -1e-6 or (abs(up_vector[1]) <= 1e-6 and up_vector[0] > 0):
+			up_vector = -up_vector
+		label_at = self._sky_of(self._graphics_of(midpoint) + 0.009 * up_vector)
+
 		def draw():
 			self.astPlot.curve(start, finish)
-			self.astPlot.text(str(label), midpoint, [0.0, 1.0], "BC")
+			for low, high in ticks:
+				self.astPlot.curve(low, high)
+			self.astPlot.text(str(label), label_at, [float(value) for value in up_vector], "BC")
 
-		return self._capture("scalebar", "scalebar", lambda: self._set_around(settings, draw))
+		layer_id = self._next_layer_id("scalebar", None)
+		return self._capture(layer_id, "scalebar", lambda: self._set_around(settings, draw))
 
-	def scaleBarEndpoints(self, length_radians: float):
+	def _place_scale_bar(self, length_radians: float):
+		'''
+		:meth:`_scaleBarEndpoints` with the bar wholly inside the plot: the
+		anchor starts 8% in from the bottom-left corner and moves inwards by as
+		much as an end sticks out. A clipped bar would read as a shorter angle
+		than its label.
+		'''
+		x1, y1, x2, y2 = self._gbox
+		size = np.array([x2 - x1, y2 - y1])
+		inset = 0.02 * size
+		low, high = np.array([x1, y1]) + inset, np.array([x2, y2]) - inset
+		fraction = np.array([0.08, 0.08])
+		for _ in range(6):
+			start, finish, midpoint = self._scaleBarEndpoints(length_radians, fraction)
+			ends = np.array([self._graphics_of(start), self._graphics_of(finish)])
+			below = np.maximum(low - ends.min(axis=0), 0.0)
+			above = np.maximum(ends.max(axis=0) - high, 0.0)
+			if below.max() <= 1e-9 and above.max() <= 1e-9:
+				return start, finish, midpoint
+			fraction = fraction + (below - above) / size
+		raise ValueError("That scale bar does not fit inside the plot; ask for a shorter one.")
+
+	def _scaleBarEndpoints(self, length_radians: float, fraction=(0.08, 0.08)):
 		'''
 		The two sky endpoints of a scale bar of *length_radians*, and its
 		midpoint, all in the current frame's radians.
@@ -1090,12 +1185,12 @@ class SkyPlot(CornishPlot):
 		:raises ValueError: if the anchor does not map to the sky, or the bar cannot fit at that latitude
 		'''
 		x1, y1, x2, y2 = self._gbox
-		anchor = self._sky_at_gbox(x1 + 0.08 * (x2 - x1), y1 + 0.08 * (y2 - y1))
+		anchor = self._sky_at_gbox(x1 + fraction[0] * (x2 - x1), y1 + fraction[1] * (y2 - y1))
 		if anchor is None:
 			raise ValueError("The scale-bar anchor does not map to the sky "
 			                 "(the bottom-left corner of this projection is blank).")
 
-		longitude, latitude = float(anchor[0]), float(anchor[1])
+		longitude, latitude = (float(value) for value in self._swap_if_latitude_first(anchor))
 		cos_latitude = math.cos(latitude)
 		half = math.sin(float(length_radians) / 2.0)
 		if cos_latitude <= 0 or half > cos_latitude:
@@ -1103,9 +1198,8 @@ class SkyPlot(CornishPlot):
 			                 "than the full small circle of constant declination there.")
 		half_span = math.asin(half / cos_latitude)
 
-		return (np.array([longitude - half_span, latitude]),
-		        np.array([longitude + half_span, latitude]),
-		        np.array([longitude, latitude]))
+		return tuple(self._swap_if_latitude_first(np.array([value, latitude]))
+		             for value in (longitude - half_span, longitude + half_span, longitude))
 
 	# ------------------------------------------------------------------
 	# construction from an existing WCS
@@ -1152,7 +1246,6 @@ class SkyPlot(CornishPlot):
 			                 f"supported aspect domain [{MINIMUM_ASPECT}, {MAXIMUM_ASPECT}].")
 
 		plot = cls.__new__(cls)
-		plot._cards = dict(header) if isinstance(header, dict) else header
 		plot._build(cards=header, aspect=aspect, naxis=(naxis1, naxis2), width=width,
 		            char_height=char_height, margin=margin, palette=palette,
 		            background=background, plot_id=plot_id, grid=False)
@@ -1210,14 +1303,6 @@ class SkyPlot(CornishPlot):
 		''' Live layer ids, in render order. '''
 		return [layer["id"] for layer in self._ordered_layers()]
 
-	@property
-	def _naxis1(self) -> int:
-		return int(self._cards["NAXIS1"])
-
-	@property
-	def _naxis2(self) -> int:
-		return int(self._cards["NAXIS2"])
-
 	def removeLayer(self, name: str) -> None:
 		'''
 		Remove a layer. Unknown ids raise — this is the imperative call, unlike
@@ -1238,7 +1323,7 @@ class SkyPlot(CornishPlot):
 		entries = [dict(layer, id=layer_id) for layer_id, layer in self._layers.items()]
 		return sorted(entries, key=lambda layer: (layer["z"], layer["seq"]))
 
-	def canvas(self) -> dict:
+	def _canvas(self) -> dict:
 		'''
 		The §3.2 canvas block.
 
@@ -1267,7 +1352,7 @@ class SkyPlot(CornishPlot):
 		document = {
 			"cornish_view": SCHEMA_VERSION,
 			"type": "draw_stream",
-			"canvas": self.canvas(),
+			"canvas": self._canvas(),
 			"layers": [{"id": layer["id"], "kind": layer["kind"], "z": layer["z"],
 			            "commands": layer["commands"]}
 			           for layer in self._ordered_layers()],
@@ -1281,16 +1366,16 @@ class SkyPlot(CornishPlot):
 		''' The same content as a per-layer envelope list, canvas on the first. '''
 		ordered = self._ordered_layers()
 		if not ordered:
-			return [make_envelope(canvas=self.canvas(), plot_id=self._emitted_plot_id())]
+			return [make_envelope(canvas=self._canvas(), plot_id=self._emitted_plot_id())]
 		results = []
 		for index, layer in enumerate(ordered):
 			results.append(make_envelope(
 				layer_id=layer["id"], action=LayerAction.REPLACE, kind=layer["kind"],
 				z=layer["z"], commands=layer["commands"], plot_id=self._emitted_plot_id(),
-				canvas=self.canvas() if index == 0 else None))
+				canvas=self._canvas() if index == 0 else None))
 		return results
 
-	def envelope_for(self, layer_id: str) -> dict:
+	def _envelope_for(self, layer_id: str) -> dict:
 		''' The single-layer envelope for *layer_id* (what live mode POSTs). '''
 		if layer_id not in self._layers:
 			raise KeyError(f"No layer '{layer_id}' on this plot.")
@@ -1325,11 +1410,6 @@ class SkyPlot(CornishPlot):
 	def _repr_mimebundle_(self, include=None, exclude=None) -> dict:
 		''' Rich display in Jupyter: the plot renders itself as SVG. '''
 		return {"image/svg+xml": self.svg()}
-
-	@property
-	def live(self) -> bool:
-		''' Whether this plot is mirroring its layers to a running viewer. '''
-		return self._live is not None
 
 	def show(self, view: str = "auto") -> None:
 		'''
@@ -1422,18 +1502,23 @@ class SkyPlot(CornishPlot):
 
 		:returns: the :class:`matplotlib.figure.Figure`
 		'''
-		from matplotlib import pyplot
+		import base64, io
+		from matplotlib import image, patches, pyplot
 
 		from .envelope import ATTR_DEFAULTS
+		from .svg import DASH_PATTERNS, text_rotation
 
 		document = self.document()
-		x1, y1, x2, y2 = (float(value) for value in document["canvas"]["gbox"])
-		margin = float(document["canvas"].get("margin", 0.15)) * max(x2 - x1, y2 - y1)
-		palette = list(document["canvas"].get("palette", DEFAULT_PALETTE))
-		char_height = float(document["canvas"].get("char_height", 0.02))
+		canvas = document["canvas"]
+		x1, y1, x2, y2 = (float(value) for value in canvas["gbox"])
+		margin = float(canvas.get("margin", 0.15)) * max(x2 - x1, y2 - y1)
+		palette = list(canvas.get("palette", DEFAULT_PALETTE))
+		char_height = float(canvas.get("char_height", 0.02))
+		across, up = (x2 - x1) + 2 * margin, (y2 - y1) + 2 * margin
 
 		if axes is None:
-			figure = pyplot.figure()
+			inches = float(canvas.get("width", 640)) / 100.0
+			figure = pyplot.figure(figsize=(inches, inches * up / across), dpi=100)
 			axes = figure.add_axes([0, 0, 1, 1])
 		else:
 			figure = axes.get_figure()
@@ -1441,6 +1526,12 @@ class SkyPlot(CornishPlot):
 		axes.set_ylim(y1 - margin, y2 + margin)
 		axes.set_aspect("equal")
 		axes.set_axis_off()
+		axes.apply_aspect()     # so the height read below is the one drawn
+		if canvas.get("background") is not None:
+			figure.set_facecolor(canvas["background"])
+		# points per gbox unit
+		unit = axes.get_position().height * figure.get_figheight() * 72 / up
+		gbox = patches.Rectangle((x1, y1), x2 - x1, y2 - y1, transform=axes.transData)
 
 		def colour_of(value):
 			if isinstance(value, str):
@@ -1448,8 +1539,11 @@ class SkyPlot(CornishPlot):
 			index = int(value)
 			return palette[index] if 0 <= index < len(palette) else palette[1]
 
-		height = (y2 - y1) + 2 * margin
-		for layer in document["layers"]:
+		# the §3.3 marker codes; all outlines but the dot
+		markers = {1: ("o", 0.6), 2: ("+", 1.0), 3: ((6, 2, 0), 1.0), 4: ("o", 1.0), 5: ("x", 1.0),
+		           6: (".", 0.5), 7: ("^", 1.0), 8: ("v", 1.0), 9: ("<", 1.0), 10: (">", 1.0)}
+
+		for order, layer in enumerate(document["layers"]):
 			state = {"line": dict(ATTR_DEFAULTS), "mark": dict(ATTR_DEFAULTS),
 			         "text": dict(ATTR_DEFAULTS)}
 			for command in layer["commands"]:
@@ -1459,25 +1553,38 @@ class SkyPlot(CornishPlot):
 						{key: command[key] for key in
 						 ("colour", "width", "style", "size", "font") if key in command})
 				elif operation == "line":
-					axes.plot(command["x"], command["y"],
-					          color=colour_of(state["line"]["colour"]),
-					          linewidth=float(state["line"]["width"]))
+					width = max(0.002 * float(state["line"]["width"]) * unit, 0.5)
+					dashes = DASH_PATTERNS.get(int(state["line"]["style"]))
+					style = (0, dashes) if dashes else "-"
+					line, = axes.plot(command["x"], command["y"], linestyle=style, linewidth=width,
+					                  color=colour_of(state["line"]["colour"]), zorder=order)
+					line.set_clip_path(gbox)
 				elif operation == "mark":
-					axes.plot(command["x"], command["y"], linestyle="none", marker="o",
-					          color=colour_of(state["mark"]["colour"]),
-					          markersize=3 * float(state["mark"]["size"]))
+					shape, factor = markers.get(int(command["marker"]), markers[6])
+					radius = 0.006 * float(state["mark"]["size"]) * factor
+					colour = colour_of(state["mark"]["colour"])
+					line, = axes.plot(command["x"], command["y"], linestyle="none", marker=shape,
+					                  markersize=2 * radius * unit, color=colour, zorder=order,
+					                  markerfacecolor=colour if int(command["marker"]) == 6 else "none",
+					                  markeredgewidth=max(0.002 * float(state["mark"]["width"]) * unit, 0.5))
+					line.set_clip_path(gbox)
+				elif operation == "image":
+					pixels = image.imread(io.BytesIO(base64.b64decode(command["href"].split(",", 1)[1])),
+					                      format="png")
+					drawn = axes.imshow(pixels, cmap="gray", vmin=0.0, vmax=1.0, origin="upper",
+					                    extent=(command["x1"], command["x2"], command["y1"], command["y2"]),
+					                    interpolation="nearest", zorder=order)
+					drawn.set_clip_path(gbox)
+					axes.set_xlim(x1 - margin, x2 + margin)     # imshow resets the limits
+					axes.set_ylim(y1 - margin, y2 + margin)
 				elif operation == "text":
-					# em size in points, from the axes height in points, so text
-					# scales with the figure. Taken from the axes geometry rather
-					# than a live renderer: this is a replay of frozen layout, and
-					# consulting a renderer is exactly what makes grf_matplotlib's
-					# metrics backend-dependent (D17).
-					axes_height_points = axes.get_position().height * figure.get_figheight() * 72
-					points = char_height * float(state["text"]["size"]) / height * axes_height_points
 					axes.text(command["x"], command["y"], command["text"],
-					          color=colour_of(state["text"]["colour"]),
-					          fontsize=max(points, 1.0),
+					          color=colour_of(state["text"]["colour"]), zorder=order,
+					          fontsize=max(char_height * float(state["text"]["size"]) * unit, 1.0),
+					          rotation=-text_rotation(*command["up"]), rotation_mode="anchor",
 					          ha={"L": "left", "C": "center", "R": "right"}[command["just"][1]],
 					          va={"T": "top", "C": "center", "B": "baseline",
 					              "M": "bottom"}[command["just"][0]])
+				else:
+					logger.warning("to_matplotlib: unknown command op %r was not drawn.", operation)
 		return figure

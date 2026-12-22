@@ -50,7 +50,7 @@
 <main><svg id="plot" xmlns="http://www.w3.org/2000/svg"></svg></main>
 
 <script type="module">
-import { CornishView } from "/static/cornish-view.js";
+import { CornishView } from "../static/cornish-view.js";
 
 // /view/{plot_id} — the id is the last path segment
 const plotId = decodeURIComponent(window.location.pathname.split("/").filter(Boolean).pop() || "");
@@ -64,7 +64,7 @@ function setStatus(text, className) {
 }
 
 const view = new CornishView(document.getElementById("plot"));
-const events = new EventSource(`/events/${encodeURIComponent(plotId)}`);
+const events = new EventSource(`../events/${encodeURIComponent(plotId)}`);
 
 events.addEventListener("open", () => setStatus("waiting for data", "waiting"));
 

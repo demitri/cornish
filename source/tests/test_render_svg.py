@@ -245,6 +245,15 @@ def test_output_parses_as_xml_and_has_no_nan():
 	assert "NaN" not in svg and "Infinity" not in svg
 
 
+def test_clip_ids_of_different_plots_differ():
+	''' Two inline SVGs in one page share an id space. '''
+	wide = document(None, canvas={"gbox": [0, 0, 1, 0.5], "aspect": 0.5},
+	                layers=[{"id": "grid", "commands": []}])
+	ids = [ElementTree.fromstring(render_svg(d)).find(f".//{SVG_NS}clipPath").get("id")
+	       for d in (LINE_DOCUMENT, wide)]
+	assert ids[0] != ids[1]
+
+
 def test_svg_is_responsive():
 	''' §4.3: viewBox + width="100%" so it scales inside its container. '''
 	root = ElementTree.fromstring(render_svg(LINE_DOCUMENT))

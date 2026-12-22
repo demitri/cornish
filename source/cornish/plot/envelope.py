@@ -360,7 +360,7 @@ def _check_command(command, path: str) -> None:
 	§3.3. Known ops are validated strictly; an **unknown op is accepted** here
 	because §3.7 requires consumers to skip it with a diagnostic rather than
 	reject the stream — that is how a 1.0 consumer survives a 1.1 producer.
-	Its numbers are still checked for finiteness by the caller's sweep.
+	Its numbers are still checked for finiteness by :func:`_check_finite_everywhere`.
 	'''
 	command = _require_mapping(command, path)
 	if "op" not in command:
@@ -466,6 +466,18 @@ def _check_layer_object(layer, path: str) -> str:
 # the two public validators
 # ---------------------------------------------------------------------------
 
+def _check_finite_everywhere(value, path: str) -> None:
+	''' No NaN or infinity anywhere: unknown ops and fields are kept, and must still serialize. '''
+	if isinstance(value, float) and not math.isfinite(value):
+		_fail(path, f"expected a finite number; got {value!r}.")
+	elif isinstance(value, dict):
+		for key, item in value.items():
+			_check_finite_everywhere(item, f"{path}/{key}")
+	elif isinstance(value, (list, tuple)):
+		for index, item in enumerate(value):
+			_check_finite_everywhere(item, f"{path}/{index}")
+
+
 def validate_envelope(doc: dict) -> None:
 	'''
 	Validate a single **envelope** (§3.1).
@@ -477,6 +489,7 @@ def validate_envelope(doc: dict) -> None:
 	:raises EnvelopeError: with a JSON-pointer-ish path to the offending field
 	'''
 	doc = _require_mapping(doc, "")
+	_check_finite_everywhere(doc, "")
 	if "layers" in doc:
 		_fail("/layers", "an envelope must not carry a 'layers' key — that is the document shape "
 		                 "(exactly one of 'layer'/'layers', §3.1).")
@@ -526,6 +539,7 @@ def validate_document(doc: dict) -> None:
 	:raises EnvelopeError: with a JSON-pointer-ish path to the offending field
 	'''
 	doc = _require_mapping(doc, "")
+	_check_finite_everywhere(doc, "")
 	if "layer" in doc:
 		_fail("/layer", "a document must not carry a 'layer' key — that is the envelope shape "
 		                "(exactly one of 'layer'/'layers', §3.1).")

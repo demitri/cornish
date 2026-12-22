@@ -79,7 +79,7 @@ setup(
     # ship in the wheel — without this they are silently absent from an install.
     package_data={
         "cornish.plot.data": ["*.json"],
-        "cornish.view.static": ["*.js", "*.mjs", "*.html", "*.json"],
+        "cornish.view": ["static/*"],     # no __init__.py in static/, so not a package
     },
     data_files=data_files,
     #ext_package="cornish", # will compile the methods from the extension to the namespace "cornish"

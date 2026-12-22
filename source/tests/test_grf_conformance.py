@@ -220,6 +220,8 @@ def test_coltoint_grows_the_palette_and_round_trips():
 	assert index == len(DEFAULT_PALETTE)          # appended past the base palette
 	assert backend.IntToCol(index) == "#4a7f7b"
 	assert backend.ColToInt("#4a7f7b") == index   # idempotent, not appended twice
+	# a stated colour that the palette also holds is not turned into a theme slot
+	assert backend.ColToInt("#d62728") >= len(DEFAULT_PALETTE)
 
 
 def test_coltoint_resolves_css_named_colours():
@@ -447,3 +449,56 @@ def test_recorded_grid_stream_is_a_valid_envelope_payload():
 	              canvas={"gbox": [0.0, 0.0, 1.0, 1.0], "aspect": 1.0,
 	                      "margin": 0.15, "char_height": 0.02})
 	validate_envelope(envelope)
+
+
+def test_metrics_label_placement():
+	'''
+	§6.3: with cornish's own font metrics AST makes the same labelling
+	decisions as with a real renderer's, at nearly the same places, and the
+	labels do not overlap.
+	'''
+	matplotlib = pytest.importorskip("matplotlib")
+	matplotlib.use("Agg", force=True)
+	from matplotlib import pyplot
+	from starlink.Grf import grf_matplotlib
+
+	figure = pyplot.figure(figsize=(6.4, 6.4), dpi=100)
+	axes = figure.add_axes([0, 0, 1, 1])
+	axes.set_xlim(-0.15, 1.15)
+	axes.set_ylim(-0.15, 1.15)
+	golden_ast_plot(grf_matplotlib(axes)).grid()
+	theirs = sorted((text.get_text(), *text.get_position()) for text in axes.texts)
+	pyplot.close(figure)
+
+	recorder = GrfSequence()
+	golden_ast_plot(recorder).grid()
+	ours = [c for c in recorder.take_commands() if c["op"] == "text"]
+	mine = sorted((c["text"], c["x"], c["y"]) for c in ours)
+	assert [label[0] for label in mine] == [label[0] for label in theirs]
+	numeric = [(a, b) for a, b in zip(mine, theirs) if a[0][0].isdigit()]
+	assert numeric
+	for (text, x, y), (_, their_x, their_y) in numeric:     # the axis titles may sit further off
+		assert math.dist((x, y), (their_x, their_y)) < 0.02, text
+	boxes = []
+	for command in (c for c in ours if c["text"][0].isdigit()):
+		corners = recorder.TxExt(command["text"], command["x"], command["y"], command["just"], *command["up"])
+		boxes.append((min(corners[:4]), max(corners[:4]), min(corners[4:]), max(corners[4:])))
+	for index, (left, right, bottom, top) in enumerate(boxes):
+		for other in boxes[index + 1:]:
+			assert right <= other[0] or other[1] <= left or top <= other[2] or other[3] <= bottom
+
+
+def test_shipped_metrics_table_covers_the_frozen_set():
+	''' §6.1: the table's schema and coverage, not its bytes (font versions differ). '''
+	import importlib.util
+	import json
+	import os
+	path = os.path.join(os.path.dirname(__file__), "..", "scripts", "generate_font_metrics.py")
+	spec = importlib.util.spec_from_file_location("generate_font_metrics", path)
+	script = importlib.util.module_from_spec(spec)
+	spec.loader.exec_module(script)
+	with open(os.path.join(os.path.dirname(__file__), "..", "cornish", "plot", "data",
+	                       "dejavu_sans_metrics.json"), encoding="utf-8") as stream:
+		table = json.load(stream)
+	assert table["schema"] == 1
+	assert set(table["advance"]) == set(script.coverage_set())

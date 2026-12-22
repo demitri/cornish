@@ -11,7 +11,7 @@ own `FIXTURES.md`.
 |---|---|
 | `golden1.json` | the PoC TAN field (CRVAL 30/45, 2° radius), grid only |
 | `golden2.json` | the same field plus a 1° circle outline and 3 markers — the §9 `curl` example |
-| `golden3.json` | all-sky AIT, galactic |
+| `golden3.json` | all-sky AIT, galactic, centred at l = 10 (no labelled meridian on the map edge) |
 | `*.hash` | SHA-256 of each document's RFC 8785 (JCS) canonical serialization |
 
 Each `.json` file **is** its own canonical form: the stored bytes equal

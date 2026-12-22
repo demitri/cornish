@@ -14,9 +14,12 @@ import math
 import astropy.units as u
 import numpy as np
 import pytest
+import starlink.Ast as Ast
 from astropy.coordinates import SkyCoord
+from astropy.io import fits
+from astropy.wcs import WCS
 
-from cornish import ASTCircle, ASTICRSFrame, _pyast_bridge as bridge
+from cornish import ASTCircle, ASTICRSFrame, ASTRegion, _pyast_bridge as bridge
 from cornish.exc import IncompleteHeader
 from cornish.enums import LineStyle, Marker
 from cornish.mapping.frame.sky_frame import ASTSkyFrame
@@ -315,6 +318,77 @@ def test_extent_centre_is_converted_not_relabelled():
 	assert cards["CRVAL2"] == pytest.approx(expected.dec.deg, abs=1e-4)
 
 
+def fk5_1950_circle():
+	return circle(centre=(150.0, 20.0), radius=1.0, frame=ASTSkyFrame(system="FK5", equinox="J1950"))
+
+
+def latitude_first_circle():
+	sky = Ast.SkyFrame("System=ICRS")
+	sky.permaxes([2, 1])
+	return ASTRegion.fromAstObject(
+		Ast.Circle(sky, 1, [math.radians(20), math.radians(150)], [math.radians(1)]))
+
+
+@pytest.mark.parametrize("extent, truth", [
+	# the same system at another equinox: the numbers must still be converted
+	(fk5_1950_circle,
+	 SkyCoord(150 * u.deg, 20 * u.deg, frame="fk5", equinox="J1950").transform_to("fk5")),
+	# a DEC, RA frame: its first number is the latitude
+	(latitude_first_circle, SkyCoord(150 * u.deg, 20 * u.deg, frame="icrs")),
+])
+def test_extent_centre_in_another_equinox_or_axis_order(extent, truth):
+	cards = SkyPlot(extent=extent())._cards
+	got = SkyCoord(cards["CRVAL1"] * u.deg, cards["CRVAL2"] * u.deg, frame=truth.frame.name)
+	assert got.separation(truth).arcsec < 0.1
+
+
+def test_negated_circle_extent_is_refused():
+	''' Its centre and radius describe the disc it does NOT cover. '''
+	with pytest.raises(ValueError, match="negated"):
+		SkyPlot(extent=~circle())
+
+
+def test_latitude_first_header_draws_where_astropy_says():
+	'''
+	A DEC, RA header: points given as ra=/dec=, the compass and the scale bar
+	are all built from (longitude, latitude), which is not this frame's order.
+	'''
+	header = {"NAXIS": 2, "NAXIS1": 500, "NAXIS2": 500, "CTYPE1": "DEC--TAN", "CTYPE2": "RA---TAN",
+	          "CRVAL1": 45.0, "CRVAL2": 150.0, "CRPIX1": 250.5, "CRPIX2": 250.5,
+	          "CDELT1": 0.006, "CDELT2": -0.006}
+	wcs = WCS(fits.Header(header))
+	plot = SkyPlot.fromFITSHeader(header)
+	plot.addPoints(ra=[150.3, 149.5], dec=[45.4, 44.6], name="stars")
+	plot.addCompass()
+	plot.addScaleBar(0.5 * u.deg)
+	layers = {layer["id"]: layer["commands"] for layer in plot.document()["layers"]}
+
+	def sky(x, y):
+		return wcs.pixel_to_world(x * 500 - 0.5, y * 500 - 0.5).icrs
+
+	mark = next(c for c in layers["stars"] if c["op"] == "mark")
+	drawn = sky(np.array(mark["x"]), np.array(mark["y"]))
+	assert drawn.separation(SkyCoord([150.3, 149.5] * u.deg, [45.4, 44.6] * u.deg)).arcsec.max() < 0.1
+	north, east = [sky(np.array(c["x"]), np.array(c["y"])) for c in layers["compass"] if c["op"] == "line"][:2]
+	assert north[0].position_angle(north[-1]).wrap_at(180 * u.deg).deg == pytest.approx(0, abs=0.01)
+	assert east[0].position_angle(east[-1]).deg == pytest.approx(90, abs=0.01)
+
+
+@pytest.mark.parametrize("length, rotation", [(0.5, 0), (2.0, 0), (2.0, 90)])
+def test_drawn_scale_bar_is_whole(length, rotation):
+	'''
+	A bar longer than twice the anchor's inset would run off the plot and be
+	clipped to a shorter angle than its label says.
+	'''
+	plot = SkyPlot(extent=circle(), rotation=rotation)
+	plot.addScaleBar(length * u.deg)
+	bar = next(c for layer in plot.document()["layers"] if layer["id"] == "scalebar"
+	           for c in layer["commands"] if c["op"] == "line")
+	wcs = WCS(fits.Header({k: v for k, v in plot._cards.items() if k != "NAXES"}))
+	ends = wcs.pixel_to_world(np.array(bar["x"])[[0, -1]] * 100 - 0.5, np.array(bar["y"])[[0, -1]] * 100 - 0.5)
+	assert ends[0].separation(ends[1]).deg == pytest.approx(length, rel=1e-4)
+
+
 def test_gbox_is_isotropic_and_scales_is_honest():
 	plot = SkyPlot(extent=circle(), aspect=0.5)
 	assert plot._gbox == (0.0, 0.0, 1.0, 0.5)
@@ -359,6 +433,12 @@ def test_named_layer_collision_across_kinds_raises(plot):
 	plot.addRegionOutline(circle(), name="thing")
 	with pytest.raises(ValueError, match="already exists with kind"):
 		plot.addPoints(ra=[30.0], dec=[45.0], name="thing")
+	# a caller's name may be a fixed id, or look like an automatic one
+	plot.addRegionOutline(circle(), name="compass")
+	with pytest.raises(ValueError, match="already exists with kind"):
+		plot.addCompass()
+	plot.addRegionOutline(circle(), name="region-1")
+	assert plot.addRegionOutline(circle()) == "region-2"
 
 
 def test_illegal_layer_name_raises(plot):
@@ -651,7 +731,7 @@ def test_scale_bar_length_is_exact_on_the_great_circle(plot):
 	'''
 	frame = bridge.current_frame_of(plot.astPlot)
 	requested = bridge.to_frame_distance(30 * u.arcmin, frame)
-	start, finish, _ = plot.scaleBarEndpoints(requested)
+	start, finish, _ = plot._scaleBarEndpoints(requested)
 	assert float(frame.distance(start, finish)) == pytest.approx(requested, rel=1e-6)
 
 
@@ -672,7 +752,7 @@ def test_scale_bar_at_extreme_latitude_raises():
 	plot = SkyPlot(extent=circle(centre=(0.0, 89.9), radius=0.1))
 	frame = bridge.current_frame_of(plot.astPlot)
 	with pytest.raises(ValueError):
-		plot.scaleBarEndpoints(bridge.to_frame_distance(5 * u.deg, frame))
+		plot._scaleBarEndpoints(bridge.to_frame_distance(5 * u.deg, frame))
 
 
 def test_scale_bar_requires_a_positive_angular_quantity(plot):
@@ -719,8 +799,10 @@ def test_add_image_emits_a_data_uri(plot):
 # fromFITSHeader (§2.4)
 # ---------------------------------------------------------------------------
 
-def test_from_fits_header_uses_the_naxis_ratio():
-	plot = SkyPlot.fromFITSHeader(dict(SQUARE_HEADER))
+@pytest.mark.parametrize("form", [dict, fits.Header, lambda h: fits.Header(h).tostring()],
+                         ids=["dict", "astropy", "card string"])
+def test_from_fits_header_uses_the_naxis_ratio(form):
+	plot = SkyPlot.fromFITSHeader(form(SQUARE_HEADER))
 	assert plot.document()["canvas"]["aspect"] == 32 / 64
 	assert plot.layers == ["grid"]
 
@@ -841,9 +923,14 @@ def test_svg_renders_without_matplotlib_installed(plot):
 def test_to_matplotlib_replays_the_document(plot):
 	matplotlib = pytest.importorskip("matplotlib")
 	matplotlib.use("Agg", force=True)
-	plot.addPoints(ra=[30.0], dec=[45.0])
+	plot.addPoints(ra=[30.0], dec=[45.0], marker="cross")
+	plot.addImage(np.arange(10000.0).reshape(100, 100))
+	plot.grid(style=LineStyle.DASHED)
 	figure = plot.to_matplotlib()
-	assert figure.axes
+	axes = figure.axes[0]
+	assert len(axes.images) == 1
+	assert "+" in [line.get_marker() for line in axes.lines]
+	assert "--" in [line.get_linestyle() for line in axes.lines]     # matplotlib's name for any dash tuple
 	matplotlib.pyplot.close(figure)
 
 
