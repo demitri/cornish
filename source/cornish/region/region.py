@@ -756,18 +756,25 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		# raises UnsupportedASTClass rather than NotImplementedError)
 		return region_from_ast(ast_object)
 
-	def toMoc(self, max_order:int=10) -> "cornish.region.ASTMoc":
+	def toMoc(self, max_order:int=None, resolution:astropy.units.Quantity=None) -> "cornish.region.ASTMoc":
 		'''
 		Return an IVOA Multi-Order Coverage map (:class:`ASTMoc`) covering this region.
 
-		This region must be defined in a sky frame. A MOC is often the most robust
-		way to work with complicated geometry (e.g. compound regions): it has a
-		well-defined area, bounding circle, and standard serializations.
+		This region must be defined in a sky frame. A MOC has a well-defined area,
+		bounding circle and standard serializations, also for compound regions.
+		AST samples the region from a grid of cells 32 times wider than the
+		finest ones, so a separate piece, or part of one, smaller than such a
+		cell can be missed: see ``min_order`` of :class:`ASTMoc`.
 
-		:param max_order: HEALPix order of the finest MOC cells (order 10 ≈ 3.4', order 15 ≈ 6.4")
+		:param max_order: HEALPix order of the finest MOC cells (order 10 ≈ 3.4', order 15 ≈ 6.4"); 10 if neither is given
+		:param resolution: instead of ``max_order``, the largest acceptable cell size (an angle)
 		'''
 		from .moc import ASTMoc # avoid circular import
-		return ASTMoc.fromRegion(self, max_order=max_order)
+		return ASTMoc.fromRegion(self, max_order=max_order, resolution=resolution)
+
+	def mocString(self, json:bool=False, max_order:int=None, resolution:astropy.units.Quantity=None) -> str:
+		''' The IVOA MOC string of this region: ``toMoc(...).toString(json)``; see :meth:`toMoc`. '''
+		return self.toMoc(max_order=max_order, resolution=resolution).toString(json)
 
 	def toSTCS(self, digits:int=16) -> str:
 		'''

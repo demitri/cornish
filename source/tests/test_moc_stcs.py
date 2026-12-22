@@ -2,12 +2,20 @@
 Tests for ASTMoc and STC-S serialization (reference implementation of SPEC-01/SPEC-02 subsets).
 '''
 
+import io
+import json
+
 import numpy as np
 import pytest
 import astropy.units as u
 import starlink.Ast as Ast
+from astropy.coordinates import ICRS
+from astropy.io import fits
+from astropy.wcs import WCS, DistortionLookupTable
+from astropy.wcs.utils import proj_plane_pixel_area
 
-from cornish import ASTCircle, ASTMoc, ASTPolygon, ASTRegion, ASTCompoundRegion
+from cornish import ASTCircle, ASTFrameSet, ASTMoc, ASTPolygon, ASTRegion, ASTCompoundRegion
+from cornish.exc import NoWCSFound
 
 
 @pytest.fixture
@@ -185,3 +193,321 @@ def test_moc_add_wrong_type_raises_typeerror():
 def test_empty_moc_max_order_is_none():
 	assert ASTMoc().maxOrder is None
 	assert ASTMoc(max_order=9).maxOrder == 9
+
+
+# ----------------------------------------------------------------------
+# SPEC-01 completion: FITS, cells, set operations, fromImageMask.
+# The expected values come from mocpy and astropy-healpix, not from AST.
+# ----------------------------------------------------------------------
+
+def cell_set(cells, order):
+	''' The order ``order`` pixel numbers covered by (order, npix) cells. '''
+	covered = set()
+	for cell_order, npix in cells:
+		shift = 2 * (order - int(cell_order))
+		covered.update(range(int(npix) << shift, (int(npix) + 1) << shift))
+	return covered
+
+
+def cone_moc(mocpy, ra, dec, radius, order):
+	return mocpy.MOC.from_cone(ra * u.deg, dec * u.deg, radius=radius * u.deg, max_depth=order)
+
+
+def assert_same_cells(moc, reference):
+	assert moc.toString().split() and moc.area.value > 0
+	assert np.array_equal(np.sort(moc.toFITS().data["UNIQ"].astype(np.int64)),
+	                      np.sort(mocpy_uniq(reference)))
+
+
+def mocpy_uniq(moc):
+	cells = []
+	for order, pixels in moc.serialize("json").items():
+		cells += [4 ** (int(order) + 1) + p for p in pixels]
+	return np.array(cells, dtype=np.int64)
+
+
+@pytest.mark.parametrize("ra,dec,radius,order", [
+	(0.0, 10.0, 3.0, 9),     # crosses RA 0
+	(40.0, 90.0, 4.0, 9),    # holds the north pole
+	(200.0, -90.0, 4.0, 9),  # holds the south pole
+	(30.0, 45.0, 0.01, 18),  # 64-bit cell numbers
+], ids=["ra0", "north", "south", "order18"])
+def test_moc_file_from_mocpy_keeps_every_cell(tmp_path, ra, dec, radius, order):
+	mocpy = pytest.importorskip("mocpy")
+	reference = cone_moc(mocpy, ra, dec, radius, order)
+	path = tmp_path / "reference.fits"
+	reference.save(path, format="fits", v1_compatible=True) # NUNIQ; mocpy's default is RANGE
+
+	moc = ASTMoc.fromFITS(path)
+	assert moc.maxOrder == order
+	assert_same_cells(moc, reference)
+	assert cell_set(moc.cells(), order) == set(reference.flatten().tolist())
+	assert moc.nCells == len(moc.cells())
+	assert moc.area.to_value(u.deg**2) == pytest.approx(reference.sky_fraction * 41252.96125, rel=1e-6)
+
+	# what cornish writes, mocpy and cornish read back cell for cell
+	written = tmp_path / "written.fits"
+	moc.writeTo(written)
+	assert np.array_equal(np.sort(mocpy_uniq(mocpy.MOC.from_fits(written))), np.sort(mocpy_uniq(reference)))
+	with fits.open(written) as hdu_list:
+		assert np.array_equal(ASTMoc.fromFITS(hdu_list[1]).toFITS().data["UNIQ"], hdu_list[1].data["UNIQ"])
+		assert hdu_list[1].header["TFORM1"] == ("1K" if order > 13 else "1J")
+
+
+def test_moc_string_and_json_agree_with_mocpy():
+	mocpy = pytest.importorskip("mocpy")
+	reference = cone_moc(mocpy, 0.0, -30.0, 5.0, 8)
+	for encoding in ("str", "json"):
+		serialized = reference.serialize(encoding)
+		if encoding == "json":
+			serialized = json.dumps(serialized)
+		moc = ASTMoc.fromString(serialized)
+		assert_same_cells(moc, reference)
+		back = moc.toString(json=encoding == "json")
+		back = json.loads(back) if encoding == "json" else back
+		parsed = mocpy.MOC.from_str(back) if encoding == "str" else mocpy.MOC.from_json(back)
+		assert np.array_equal(np.sort(mocpy_uniq(parsed)), np.sort(mocpy_uniq(reference)))
+		assert ASTMoc.fromString(moc.toString(json=encoding == "json")).toString() == moc.toString()
+
+
+def moc_hdu(values, fmt="1J", **cards):
+	hdu = fits.BinTableHDU.from_columns([fits.Column(name="UNIQ", format=fmt, array=np.array(values))])
+	for key, value in dict({"ORDERING": "NUNIQ", "COORDSYS": "C", "MOCORDER": 8}, **cards).items():
+		if value is not None:
+			hdu.header[key] = value
+	return hdu
+
+
+@pytest.mark.parametrize("hdu", [
+	moc_hdu([4 * 4**8], ORDERING="RANGE"),
+	moc_hdu([4 * 4**8], ORDERING=None),
+	moc_hdu([4 * 4**8], COORDSYS="G"),
+	moc_hdu([4 * 4**8], MOCDIM="TIME.SPACE"),
+	moc_hdu([4 * 4**8], MOCORDER=None),
+	moc_hdu([4 * 4**8], MOCORD_S=9),           # disagrees with MOCORDER
+	moc_hdu([4 * 4**9]),                       # a cell finer than declared: AST would widen it
+	moc_hdu([3]),                              # not a NUNIQ number
+	moc_hdu([4 * 4**28], fmt="1K", MOCORDER=29),  # finer than AST holds
+	moc_hdu([1.5e6], fmt="1D"),
+], ids=["range", "no-ordering", "galactic", "stmoc", "no-order", "two-orders",
+        "too-fine", "bad-uniq", "order-28", "float"])
+def test_moc_from_fits_refuses(hdu):
+	with pytest.raises(ValueError):
+		ASTMoc.fromFITS(hdu)
+
+
+def test_moc_from_fits_order_29_header_keeps_the_cells():
+	'''Survey files declare MOCORDER 29 with much coarser cells.'''
+	uniq = [4 * 4**8 + 17, 4 * 4**8 + 70000]
+	moc = ASTMoc.fromFITS(moc_hdu(uniq, MOCORDER=29))
+	assert moc.maxOrder == 8
+	assert sorted(moc.toFITS().data["UNIQ"]) == uniq
+	empty = ASTMoc.fromFITS(moc_hdu(np.array([], dtype=np.int32), MOCORDER=12))
+	assert (empty.maxOrder, empty.nCells, empty.area.value) == (12, 0, 0)
+
+
+def test_moc_set_operations_agree_with_mocpy():
+	mocpy = pytest.importorskip("mocpy")
+	a_ref = cone_moc(mocpy, 359.0, 2.0, 3.0, 8)
+	b_ref = cone_moc(mocpy, 1.5, 2.5, 2.0, 11)   # finer than a, across RA 0
+	a = ASTMoc.fromString(a_ref.serialize("str"))
+	b = ASTMoc.fromString(b_ref.serialize("str"))
+	before = (a.toString(), b.toString())
+
+	for result, reference in ((a.union(b), a_ref.union(b_ref)),
+	                          (a.intersection(b), a_ref.intersection(b_ref)),
+	                          (a.subtract(b), a_ref.difference(b_ref)),
+	                          (b.subtract(a), b_ref.difference(a_ref)),
+	                          (a.union(~b), a_ref.union(b_ref.complement())),
+	                          ((~a).intersection(b), a_ref.complement().intersection(b_ref))):
+		assert result.maxOrder == 11
+		assert_same_cells(result, reference)
+	assert (a.toString(), b.toString()) == before
+	with pytest.raises(ValueError):
+		a.union()
+
+
+def test_negated_moc_describes_the_complement():
+	'''AST's Negated flag alone would serialize the cells the MOC excludes.'''
+	mocpy = pytest.importorskip("mocpy")
+	reference = cone_moc(mocpy, 10.0, 20.0, 5.0, 7)
+	moc = ASTMoc.fromString(reference.serialize("str"))
+	complement = ~moc
+	assert cell_set(complement.cells(), 7) == set(reference.complement().flatten().tolist())
+	assert_same_cells(complement, reference.complement())
+	assert complement.area.to_value(u.deg**2) == pytest.approx(41252.96125 - moc.area.to_value(u.deg**2))
+	nothing = ASTMoc(max_order=3)
+	assert (~nothing).area.to_value(u.deg**2) == pytest.approx(41252.96125)
+	assert ASTMoc.fromRegions([~nothing], max_order=3).nCells == 12
+
+
+def test_moc_resolution_and_min_order(circle):
+	# order 9 cells are 412", order 10 are 206"
+	assert circle.toMoc(resolution=5 * u.arcmin).maxOrder == 10
+	assert ASTMoc.fromRegion(circle, resolution=412.4 * u.arcsec).maxOrder == 9
+	assert circle.mocString(max_order=8) == circle.toMoc(max_order=8).toString()
+	assert ASTMoc(max_order=10, min_order=9).minOrder == 9
+	for bad, error in ((dict(max_order=8, resolution=1 * u.deg), ValueError),
+	                   (dict(resolution=1 * u.m), TypeError),
+	                   (dict(resolution=1e-9 * u.arcsec), ValueError)):
+		with pytest.raises(error):
+			circle.toMoc(**bad)
+	for bad in (dict(min_order=3), dict(max_order=8, min_order=8)):
+		with pytest.raises(ValueError):
+			ASTMoc(**bad)
+
+
+def test_moc_order_zero_refuses_a_region(circle):
+	'''AST segfaults on this; ``max_order`` 0 is refused for the same reason.'''
+	with pytest.raises(ValueError):
+		ASTMoc(max_order=0)
+	with pytest.raises(ValueError):
+		ASTMoc.fromString("0/3").add(circle)
+
+
+# -- fromImageMask -------------------------------------------------------
+
+def image_header(nx=300, ny=200, ctype=("RA---TAN", "DEC--TAN"), crval=(30.0, 45.0),
+                 scale=2e-3, angle=30.0, **extra):
+	c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+	cards = dict(NAXIS=2, NAXIS1=nx, NAXIS2=ny, CTYPE1=ctype[0], CTYPE2=ctype[1],
+	             CRPIX1=nx / 2, CRPIX2=ny / 2, CRVAL1=crval[0], CRVAL2=crval[1],
+	             CD1_1=-scale * c, CD1_2=scale * s, CD2_1=scale * s, CD2_2=scale * c)
+	cards.update(extra)
+	return fits.Header(list(cards.items()))
+
+
+def patchy_mask(nx=300, ny=200):
+	''' A disc, two islands and a hole, the small ones a few pixels across. '''
+	y, x = np.mgrid[0:ny, 0:nx]
+	mask = (x - 0.3 * nx)**2 + (y - 0.5 * ny)**2 < (0.2 * ny)**2
+	mask[int(0.1 * ny):int(0.1 * ny) + 3, int(0.8 * nx):int(0.8 * nx) + 3] = True
+	mask[ny - 5:ny - 2, 4:7] = True
+	mask[ny // 2:ny // 2 + 3, int(0.3 * nx):int(0.3 * nx) + 3] = False
+	return mask
+
+
+def true_cells(wcs, mask, order):
+	''' The cells whose centre falls on a True pixel, by astropy-healpix and astropy.wcs. '''
+	astropy_healpix = pytest.importorskip("astropy_healpix")
+	healpix = astropy_healpix.HEALPix(nside=2**order, order="nested", frame=ICRS())
+	ny, nx = mask.shape
+	middle = wcs.pixel_to_world((nx - 1) / 2, (ny - 1) / 2)
+	edge_x = np.r_[np.linspace(0, nx - 1, 20), np.linspace(0, nx - 1, 20), np.zeros(20), np.full(20, nx - 1)]
+	edge_y = np.r_[np.zeros(20), np.full(20, ny - 1), np.linspace(0, ny - 1, 20), np.linspace(0, ny - 1, 20)]
+	radius = middle.separation(wcs.pixel_to_world(edge_x, edge_y)).max() * 1.05
+	# (searched on a coarse grid and split: a direct cone search is very slow)
+	coarse_order = max(order - 7, 0)
+	coarse = astropy_healpix.HEALPix(nside=2**coarse_order, order="nested", frame=ICRS())
+	cells = coarse.cone_search_skycoord(middle, radius=radius + 2 * coarse.pixel_resolution)
+	children = 4**(order - coarse_order)
+	cells = (cells[:, None] * children + np.arange(children)).ravel()
+	x, y = wcs.world_to_pixel(healpix.healpix_to_skycoord(cells))
+	i, j = np.rint(x).astype(int), np.rint(y).astype(int)
+	inside = (i >= 0) & (i < nx) & (j >= 0) & (j < ny)
+	return set(cells[inside][mask[j[inside], i[inside]]].tolist())
+
+
+def degraded(cells, from_order, to_order):
+	return {cell >> 2 * (from_order - to_order) for cell in cells}
+
+
+def assert_coverage(moc, expected, order):
+	got = cell_set(moc.cells(), order)
+	# a centre within rounding of a pixel edge may fall either way
+	assert len(got ^ expected) <= max(2, len(expected) // 5000), (len(got - expected), len(expected - got))
+
+
+SIP = dict(A_ORDER=2, B_ORDER=2, A_2_0=2e-4, A_0_2=1e-4, B_1_1=-1.5e-4)
+
+
+@pytest.mark.parametrize("header", [
+	image_header(),
+	image_header(crval=(0.01, 2.0), angle=70.0),
+	image_header(crval=(10.0, 89.9)),
+	image_header(ctype=("RA---TAN-SIP", "DEC--TAN-SIP"), **SIP),
+	image_header(ctype=("RA---TPV", "DEC--TPV"), PV1_1=1.0, PV2_1=1.0, PV1_4=0.02, PV2_6=-0.02),
+	image_header(ctype=("GLON-CAR", "GLAT-CAR"), crval=(120.0, 0.0)),
+	image_header(ctype=("DEC--TAN", "RA---TAN"), crval=(-20.0, 150.0)),
+], ids=["rotated", "ra0", "pole", "sip", "tpv", "galactic", "dec-first"])
+def test_moc_from_image_mask(header):
+	mask = patchy_mask()
+	wcs = WCS(header)
+	moc = ASTMoc.fromImageMask(mask, header)
+	order = moc.maxOrder
+	# the default order: cells no larger than half a pixel (3.6" x 2)
+	pixel = proj_plane_pixel_area(wcs)**0.5 * 3600
+	assert moc.resolution.to_value(u.arcsec) <= pixel / 2 * 1.01
+	expected = true_cells(wcs, mask, order)
+	assert_coverage(moc, expected, order)
+	for i, j, covered in ((90, 100, False), (90, 130, True), (241, 21, True), (5, 196, True)):
+		assert moc.pointInRegion(wcs.pixel_to_world(i + 0.5 * (i == 90 and j == 100), j)) is covered
+
+
+def test_moc_from_image_mask_order_wcs_forms_and_values():
+	header = image_header()
+	mask = patchy_mask()
+	wcs = WCS(header)
+	# 14 is coarser than these pixels are sampled at (16)
+	at_pixel_scale = true_cells(wcs, mask, 16)
+	expected = degraded(at_pixel_scale, 16, 14)
+	as_nan = np.where(mask, np.nan, 1.0)
+	cards = [card.image for card in header.cards]
+	long_string = header.copy() # calibrated HST headers carry CONTINUE cards
+	long_string["S_REGION"] = "POLYGON ICRS " + "5.5542762595277635 " * 12
+	for moc in (ASTMoc.fromImageMask(mask, wcs, max_order=14),
+	            ASTMoc.fromImageMask(mask, long_string, max_order=14),
+	            ASTMoc.fromImageMask(mask, dict(header), max_order=14),
+	            ASTMoc.fromImageMask(mask, "".join(cards), max_order=14),
+	            ASTMoc.fromImageMask(mask, ASTFrameSet.fromFITSHeader(header), max_order=14),
+	            ASTMoc.fromImageMask(np.where(mask, 7, 2), header, value=7, max_order=14),
+	            ASTMoc.fromImageMask(as_nan, header, value=np.nan, max_order=14)):
+		assert moc.maxOrder == 14
+		assert_coverage(moc, expected, 14)
+	assert ASTMoc.fromImageMask(np.zeros((200, 300), bool), header).nCells == 0
+
+	# coarser than the pixels: every cell that holds a covered one, so the small
+	# islands and a lone pixel stay
+	assert ASTMoc.fromImageMask(mask, header).maxOrder == 16
+	for order in (15, 13, 10):
+		moc = ASTMoc.fromImageMask(mask, header, max_order=order)
+		assert moc.maxOrder == order
+		assert cell_set(moc.cells(), order) == degraded(at_pixel_scale, 16, order)
+	lone = np.zeros((200, 300), bool)
+	lone[10, 10] = True
+	assert ASTMoc.fromImageMask(lone, header, max_order=5).pointInRegion(wcs.pixel_to_world(10, 10))
+
+
+def test_moc_from_image_mask_blocks_join():
+	'''A mask wider than a block, filled: no seam, nothing outside.'''
+	header = image_header(nx=700, ny=600, scale=5e-4)
+	mask = np.ones((600, 700), bool)
+	moc = ASTMoc.fromImageMask(mask, header)
+	assert_coverage(moc, true_cells(WCS(header), mask, moc.maxOrder), moc.maxOrder)
+
+
+def test_moc_from_image_mask_all_sky():
+	header = fits.Header(list(dict(NAXIS=2, NAXIS1=720, NAXIS2=360, CTYPE1="RA---AIT", CTYPE2="DEC--AIT",
+	                               CRPIX1=360.5, CRPIX2=180.5, CRVAL1=0.0, CRVAL2=0.0,
+	                               CDELT1=-0.5, CDELT2=0.5).items()))
+	moc = ASTMoc.fromImageMask(np.ones((360, 720), bool), header, max_order=6)
+	assert moc.area.to_value(u.deg**2) == pytest.approx(41252.96125, rel=1e-3)
+
+
+def test_moc_from_image_mask_refuses():
+	header = image_header()
+	mask = patchy_mask()
+	lookup = WCS(header)
+	lookup.cpdis1 = DistortionLookupTable(np.zeros((2, 2), np.float32), (1, 1), (1, 1), (1, 1))
+	for bad_mask, wcs, kwargs, error in (
+			(mask.T, header, {}, ValueError),                    # not the header's shape
+			(mask, WCS(header), dict(max_order=28), ValueError),
+			(mask, lookup, {}, ValueError),
+			(mask, image_header(CPDIS1="Lookup"), {}, ValueError),
+			(mask, image_header(**SIP), {}, ValueError),         # SIP without the CTYPE suffix
+			(mask, image_header(ctype=("X", "Y")), {}, NoWCSFound),
+			(mask[None], header, {}, ValueError),
+			(np.ma.masked_array(mask), header, {}, TypeError),
+			(mask, 12, {}, TypeError)):
+		with pytest.raises(error):
+			ASTMoc.fromImageMask(bad_mask, wcs, **kwargs)

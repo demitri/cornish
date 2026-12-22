@@ -235,14 +235,11 @@ class ASTFITSChannel(ASTChannel):
 
 			if _astropy_available and isinstance(card, astropy.io.fits.card.Card):
 				#self.astObject.putfits(card.image)
-				if len(card.image) > 80 and "&'CONTINUE" in card.image:
-					# Astropy will concatenate long strings into one card, e.g.
-					#    "SEXCAT  = '/home/eisa2/fltops/pipe/01-vsn/03000-MISDR1_24278_0266/d/00-visits/&'CONTINUE  '0001-img/07-try/MISDR1_24278_0266_0001-nd-cat.fits'
-					# Split them back up again.
-					cards = card.image.split("CONTINUE")
-					self.astObject.putfits(cards.pop(0), overwrite)
-					for c in cards:
-						self.astObject.putfits("CONTINUE"+c, overwrite)
+				if len(card.image) > 80:
+					# astropy holds a long string (CONTINUE) as one card several
+					# 80-character images long
+					for start in range(0, len(card.image), 80):
+						self.astObject.putfits(card.image[start:start + 80], overwrite)
 					self.astObject.retainfits()
 					return
 				else:

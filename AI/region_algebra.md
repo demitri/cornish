@@ -140,13 +140,16 @@ Note `MeshSize` applies **per component**, so an n-leaf union at `npoints=200`
 yields roughly n × 200 boundary points, and setting it on a parent propagates
 into its children (they are live).
 
-## Out of scope here
+## MOC limits
 
-`ASTMoc.add` can silently contribute nothing when the region is small relative
-to the MOC cell scale (MaxOrder-dependent, not negation-specific), and
-`MaxOrder=0` + `addregion` segfaults the interpreter. Both are real and both
-belong to SPEC-01, not this work — which is why `boundingCircle()`'s error text
-deliberately does **not** point users at `toMoc()` for negated geometry.
+`ASTMoc.add` can silently contribute nothing, or only part of a region: AST
+starts from a grid of cells of order `MinOrder` (default `max_order - 5`) and
+misses what falls between their sample points. A one-degree circle at order 8
+is often empty. `min_order=max_order - 1` covers it completely. This is why
+`boundingCircle()`'s error text does **not** point users at `toMoc()` for
+negated geometry. AST segfaults adding a region to a MOC of order 0, which
+`ASTMoc` refuses. `Negated` changes a MOC's containment only, so `ASTMoc`
+materializes the complement before reporting area, cells or serializations.
 
 ## Review state
 

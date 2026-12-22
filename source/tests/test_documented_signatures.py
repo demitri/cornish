@@ -81,6 +81,12 @@ def fitsio_hdu_channel(tmp_path):
 
 
 # case id -> (class the result must be, factory(tmp_path))
+def moc_file(tmp_path):
+	path = tmp_path / "moc.fits"
+	ASTMoc.fromString("6/2463").writeTo(path)
+	return path
+
+
 CASES = {
 	"Frame(ast_object)": (ASTFrame, lambda t: ASTFrame(ast_object=Ast.Frame(2))),
 	"Frame(naxes)": (ASTFrame, lambda t: ASTFrame(naxes=2)),
@@ -138,6 +144,9 @@ CASES = {
 	"Moc.fromRegion": (ASTMoc, lambda t: ASTMoc.fromRegion(circle())),
 	"Moc.fromRegions": (ASTMoc, lambda t: ASTMoc.fromRegions([circle(), other_circle()])),
 	"Moc.fromString": (ASTMoc, lambda t: ASTMoc.fromString("6/2463")),
+	"Moc(max_order,min_order)": (ASTMoc, lambda t: ASTMoc(max_order=12, min_order=8)),
+	"Moc.fromFITS": (ASTMoc, lambda t: ASTMoc.fromFITS(moc_file(t))),
+	"Moc.fromImageMask": (ASTMoc, lambda t: ASTMoc.fromImageMask(np.ones((HEADER["NAXIS2"], HEADER["NAXIS1"]), bool), HEADER, max_order=12)),
 
 	"ListSink()": (ListSink, lambda t: ListSink()),
 	"ListSource(string)": (ListSource, lambda t: ListSource("a\nb")),
@@ -190,7 +199,9 @@ RAISES = {
 CASE_RAISES = {}
 for case in ("FrameSet(ast_object)", "FrameSet(base_frame=cornish)", "FrameSet(base_frame=pyast)"):
 	CASE_RAISES[case, "removeCurrentFrame"] = ValueError   # the only frame
-for case in ("Moc()", "Moc(max_order)", "Moc(ast_object)"):     # empty coverage
+for case in ("Moc()", "Moc(ast_object)"):                        # empty, no order
+	CASE_RAISES[case, "toFITS"] = SerializationNotPossible
+for case in ("Moc()", "Moc(max_order)", "Moc(ast_object)", "Moc(max_order,min_order)"):  # empty coverage
 	for member in ("boundaryPointMesh", "boundingCircle", "interiorPointMesh"):
 		CASE_RAISES[case, member] = ValueError
 for case in ("FITSChannel()", "FITSChannel(ast_object)"):       # empty header
