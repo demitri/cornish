@@ -331,8 +331,8 @@ class ASTPolygon(ASTRegion):
 		:param points: coordinate points, either as a list of coordinate pairs or two parallel ra,dec arrays
 		:param frame: the frame the points lie in, specified as an ``ASTSkyFrame`` object
 		:param expand_by: number of pixels (of 10 arcsec) by which each hull vertex is moved away from the centroid
-		:raises ValueError: the points enclose no area (one great circle, or narrower than the
-		  grid), or span a hemisphere or more
+		:raises ValueError: the points lie on one great circle, span less than one grid pixel,
+		  have fewer than 3 hull vertices on the grid, or span a hemisphere or more
 
 		:returns: new ``ASTPolygon`` object
 		'''
