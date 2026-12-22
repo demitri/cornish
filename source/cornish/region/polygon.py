@@ -326,7 +326,9 @@ class ASTPolygon(ASTRegion):
 
 		:param points: coordinate points, either as a list of coordinate pairs or two parallel ra,dec arrays
 		:param frame: the frame the points lie in, specified as an ``ASTSkyFrame`` object
-		:param expand_by: number of pixels to extend the polygon beyond the provided points
+		:param expand_by: number of pixels (of 10 arcsec) to extend the polygon beyond the provided points;
+		  the hull is found to that resolution, so with little or no expansion a point on its edge may fall just outside
+		:raises ValueError: the points do not enclose an area
 		:returns: new ``ASTPolygon`` object
 		'''
 		if points is None:
@@ -377,14 +379,15 @@ class ASTPolygon(ASTRegion):
 		#  Get the centre and radius of the circle that bounds the points (in
 		#  radians).
 		(centre,radius) = plist.getregiondisc()
-		if radius == 0:
-			raise ValueError("The points are all at one position; they do not enclose an area.")
 
 		#  Determine the number of pixels (M) along each size of the grid that
 		#  will produce pixels equal is size of ACC. If a non-zero value for M
 		#  has already been set, use it.
 		if M == 0 :
 		   M = int( 1 + 2.0*radius/ACC )
+		if M < 2:
+			raise ValueError("The points span less than the 10 arcsec grid used to find "
+			                 "their hull; they do not enclose an area.")
 
 		#  Create a minimal set of FITS-WCS headers that describe a TAN
 		#  projection that projects the above circle into a square of M.M
@@ -438,13 +441,13 @@ class ASTPolygon(ASTRegion):
 			#  from the Polygon.
 			(x_list, y_list ) = pix_poly.getregionpoints()
 
-			# Transform the centre position from sky to pixel coordinates.
-			( x_cen, y_cen ) = wcs.tran( [[centre[0]], [centre[1]]], False )
+			#  Expand about the centroid of the vertices, which is inside the
+			#  hull. (The centre of the bounding disc can lie outside it, and
+			#  pushing vertices away from there moves the near edge inward.)
+			( x_cen, y_cen ) = ( [np.mean(x_list)], [np.mean(y_list)] )
 
 			#  For each vertex, extend its radial vector by n pixels. Create lists
-			#  of extended x and y vertex positions. [Expanding about the centroid of
-			#  the original vertices may give better results than expanding about the
-			#  centre of the bounding disc in some cases].
+			#  of extended x and y vertex positions.
 			x_new = []
 			y_new = []
 			for (x,y) in zip( x_list, y_list ):

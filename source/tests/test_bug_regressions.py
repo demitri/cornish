@@ -159,13 +159,16 @@ def test_fromPointsOnSkyFrame_disc_centre_outside_hull():
 	                   [9.828277, 34.759919], [9.727507, 34.898746]])
 	polygon = ASTPolygon.fromPointsOnSkyFrame(frame=ASTICRSFrame(), points=points)
 	assert not polygon.isNegated
-	assert polygon.containsPoint(points.mean(axis=0)) and not polygon.containsPoint([190.0, -35.0])
+	# was also: expansion about the disc centre left two of these outside
+	assert all(polygon.containsPoint(point) for point in points)
+	assert not polygon.containsPoint([190.0, -35.0])
 
 
 @pytest.mark.parametrize("points", [
 	pytest.param([[30, 0], [31, 0], [32, 0]], id="collinear"),
 	pytest.param([[30, 45], [31, 45], [31, 45]], id="two distinct"),
 	pytest.param([[30, 45], [30, 45], [30, 45]], id="one position"),
+	pytest.param([[30, 45], [30.0000001, 45], [30, 45.0000001]], id="closer than the grid"),
 ])
 def test_fromPointsOnSkyFrame_without_an_area_raises(points):
 	''' was: a two-vertex "polygon" holding most of the sky, or ZeroDivisionError '''
