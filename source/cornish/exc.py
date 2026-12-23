@@ -13,7 +13,8 @@ more specific :class:`CornishError` subclass.
 __all__ = ['CornishError', 'FrameNotFoundException', 'NotA2DRegion', 'NotASkyRegion',
            'CoordinateSystemsCouldNotBeMapped', 'NoWCSFound', 'IncompleteHeader',
            'UnsupportedASTClass', 'SerializationNotPossible', 'RegionNotConnected',
-           'UncertaintyUnknown', 'STCSDifferenceWarning', 'EnvelopeError']
+           'UncertaintyUnknown', 'STCSDifferenceWarning', 'EnvelopeError',
+           'IncorrectMOC']
 
 class CornishError(Exception):
 	''' Root of the cornish exception hierarchy. '''
@@ -57,6 +58,13 @@ class RegionNotConnected(CornishError):
 
 class UncertaintyUnknown(CornishError):
 	''' Raised when an operation must rebuild a region but its uncertainty cannot be read back from AST, so rebuilding would silently drop it. '''
+	pass
+
+class IncorrectMOC(CornishError):
+	'''
+	Raised when the MOC AST made of a region does not match the region, so that
+	no MOC is returned.
+	'''
 	pass
 
 class STCSDifferenceWarning(UserWarning):

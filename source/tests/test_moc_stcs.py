@@ -15,7 +15,7 @@ from astropy.wcs import WCS, DistortionLookupTable
 from astropy.wcs.utils import proj_plane_pixel_area
 
 from cornish import ASTCircle, ASTFrameSet, ASTICRSFrame, ASTMoc, ASTPolygon, ASTRegion, ASTCompoundRegion
-from cornish.exc import NoWCSFound, NotASkyRegion
+from cornish.exc import IncorrectMOC, NoWCSFound, NotASkyRegion
 
 
 @pytest.fixture
@@ -683,3 +683,53 @@ def test_moc_from_image_mask_refuses():
 			(mask, 12, {}, TypeError)):
 		with pytest.raises(error):
 			ASTMoc.fromImageMask(bad_mask, wcs, **kwargs)
+
+
+# longitude 30 to 90, latitude 14 to 54: AST's own map of it is most of the sky
+BOX_AREA = 60 * np.rad2deg(np.sin(np.deg2rad(54)) - np.sin(np.deg2rad(14)))
+
+
+def meridian_box(east=90.0):
+	return Ast.Box(Ast.SkyFrame("System=ICRS"), 1, np.deg2rad([30.0, 14.0]), np.deg2rad([east, 54.0]))
+
+
+def car_header():
+	''' An image of longitude 30 to 90, latitude 14 to 54. '''
+	return fits.Header([("NAXIS", 2), ("NAXIS1", 60), ("NAXIS2", 40), ("CTYPE1", "RA---CAR"), ("CTYPE2", "DEC--CAR"),
+	                    ("CRVAL1", 60.0), ("CRVAL2", 0.0), ("CRPIX1", 30.5), ("CRPIX2", -13.5),
+	                    ("CDELT1", -1.0), ("CDELT2", 1.0)])
+
+
+@pytest.mark.parametrize("make, area", [
+	(lambda: ASTRegion.fromAstObject(meridian_box()), BOX_AREA),
+	(lambda: ASTRegion.fromSTCS("Polygon ICRS 30 14 30 54 90 54 90 14"), None),
+	(lambda: ASTRegion.fromFITSHeader(car_header()), None),
+	(lambda: ASTRegion.fromAstObject(meridian_box()) | ASTCircle(center=[200.0, -30.0], radius=5 * u.deg),
+	 BOX_AREA + 2 * np.pi * (1 - np.cos(np.deg2rad(5))) * (180 / np.pi)**2),
+	(lambda: Ast.Prism(meridian_box(), Ast.Interval(Ast.SpecFrame(), [1.0], [2.0])), BOX_AREA),
+], ids=["box", "stcs-polygon", "fits-header", "compound", "with-a-spectral-axis"])
+def test_moc_of_a_side_on_a_meridian(make, area):
+	''' AST returns some 37000 deg^2 or more for each of these; the region is left as it was. '''
+	region = make()
+	if area is None:
+		area = region.area.to_value(u.deg**2) # the polygon's own, from its vertices
+	ast_region = getattr(region, "astObject", region)
+	before = str(ast_region)
+	moc = ASTMoc(max_order=9)
+	moc.add(region)
+	assert moc.area.to_value(u.deg**2) == pytest.approx(area, rel=5e-3)
+	assert str(ast_region) == before
+
+
+def test_moc_that_cannot_be_made_is_refused():
+	''' A side 0.001 degrees past a meridian, and a hole too small to hold a cell centre. '''
+	tiny_hole = ~ASTCircle(center=[30.1, 20.3], radius=2 * u.arcmin)
+	for region in (ASTRegion.fromAstObject(meridian_box(east=90.001)), tiny_hole):
+		moc = ASTMoc(max_order=9)
+		moc.add(ASTCircle(center=[200.0, -30.0], radius=5 * u.deg))
+		before = moc.toString()
+		for make in (lambda: moc.add(region), lambda: region.toMoc(max_order=9),
+		             lambda: region.mocString(max_order=9)):
+			with pytest.raises(IncorrectMOC, match="astAddRegion"):
+				make()
+		assert moc.toString() == before

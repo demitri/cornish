@@ -146,6 +146,17 @@ into its children (they are live).
 
 ## MOC limits
 
+`astAddRegion` can return a wrong map with no error: nearly the whole sky, or
+about twice the region, for a side on or near longitude 0, 90, 180 or 270 (at
+some orders and not others), and an empty map for a region covering all but a
+part too small to hold a cell centre.
+`region/_moc_check.py` checks every MOC made from a region against it (area for
+boxes and polygons; positions clear of the boundary for all), retries with the
+sides moved 1e-5 degrees inward (the region AND its two copies shifted east and
+west), and raises `IncorrectMOC` if that fails too, as it does for an eastern
+side 1e-5 degrees or more past such a meridian and for the second fault. A part smaller
+than a `min_order` cell that AST misses is refused the same way.
+
 AST starts from a grid of cells of order `MinOrder` and misses what falls
 between their sample points; its default (`max_order - 5`) leaves a one-degree
 circle at order 8 empty more often than not, so `ASTMoc` uses `max_order - 1`

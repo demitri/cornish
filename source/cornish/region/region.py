@@ -770,8 +770,17 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		``min_order`` of :class:`ASTMoc`. Pieces far apart are quicker added one
 		at a time (:meth:`ASTMoc.fromRegions`).
 
+		The map is checked against the region before it is returned, which adds
+		a few milliseconds: AST can return nearly the whole sky, or nothing, with
+		no error. A map that fails is made again with the region's sides moved
+		1e-5 degrees (36 mas) inward, and such a map may lack 36 mas along a
+		side. Along a boundary a map is only good to half a cell anyway, so
+		this matters from order 22, whose cells are 50 mas across.
+
 		:param max_order: HEALPix order of the finest MOC cells (order 10 ≈ 3.4', order 15 ≈ 6.4"); 10 if neither is given
 		:param resolution: instead of ``max_order``, the largest acceptable cell size (an angle)
+		:raises cornish.exc.IncorrectMOC: AST's map does not match the region,
+			also with the sides moved inward
 		'''
 		from .moc import ASTMoc # avoid circular import
 		return ASTMoc.fromRegion(self, max_order=max_order, resolution=resolution)

@@ -15,6 +15,7 @@ from astropy.wcs import WCS
 import starlink.Ast as Ast
 
 from .region import ASTRegion
+from ._moc_check import checked_cells
 from .. import _pyast_bridge as bridge
 from ..exc import NotASkyRegion, NoWCSFound, SerializationNotPossible
 from ..mapping.frame.frame_set import ASTFrameSet
@@ -104,9 +105,13 @@ def _region_cells(ast_region:Ast.Region, like:Ast.Moc) -> Ast.Moc:
 		options.append(f"MinOrder={like.MinOrder}")
 	elif order > 0:
 		options.append(f"MinOrder={order - 1}")
-	cells = Ast.Moc(",".join(options))
-	cells.addregion(ast_region, Ast.OR)
-	return cells
+
+	def make(region:Ast.Region) -> Ast.Moc:
+		cells = Ast.Moc(",".join(options))
+		cells.addregion(region, Ast.OR)
+		return cells
+
+	return checked_cells(ast_region, make)
 
 def _add_uniq(moc:Ast.Moc, uniq:np.ndarray, order:int):
 	''' Add the cells of a NUNIQ column to ``moc``, of the declared ``order``. '''
@@ -522,8 +527,13 @@ class ASTMoc(ASTRegion):
 		out to whole cells of this one. :meth:`union`, :meth:`intersection` and
 		:meth:`subtract` keep the finer resolution.
 
+		A region's cells are checked against the region, as for
+		:meth:`ASTRegion.toMoc`.
+
 		:param region: region to combine; must be defined in a sky frame
 		:param operation: one of ``starlink.Ast.OR`` (default), ``AND``, ``XOR``
+		:raises cornish.exc.IncorrectMOC: AST's map of the region does not match
+			it; this MOC is left as it was
 		'''
 		if isinstance(region, ASTRegion):
 			ast_region = region.astObject
