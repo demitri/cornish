@@ -870,8 +870,8 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		changed. Regions in FK4, FK5, galactic and the other fixed sky systems
 		are converted to ICRS. There is no DS9 reader here.
 
-		Before it is returned the text is compared with this region on both
-		sides of every boundary.
+		Before it is returned the text is compared with this region at sample
+		positions either side of its boundaries.
 
 		:raises cornish.exc.SerializationNotPossible: the region cannot be said
 			in this format: an intersection or symmetric difference, a negated
@@ -885,8 +885,10 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		'''
 		This region as AST's own text, the format for keeping a region (in a
 		database column, say): :meth:`fromAstString` reads it back as the same
-		region, with its frame, negation and uncertainty. The Python-side
-		``.wcs`` is not part of it (pickle keeps it).
+		region, with its frame and boundary uncertainty. What cornish holds
+		beside the AST object is not part of it (pickle keeps it): ``.wcs``, and
+		``.uncertainty``, which reads ``None`` afterwards, so a circle read back
+		cannot be dilated or scaled.
 		'''
 		return self.astString
 

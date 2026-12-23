@@ -11,9 +11,9 @@ Keeping and exchanging regions
 ============  =====================================  ==========================================
 Format        Methods                                Use
 ============  =====================================  ==========================================
-AST text      ``toAstString()``, ``fromAstString()`` keeping a region (a database column); the
-                                                     whole region, its frame and uncertainty.
-                                                     Pickle uses the same text.
+AST text      ``toAstString()``, ``fromAstString()`` keeping a region (a database column): its
+                                                     shape, frame and boundary uncertainty, not
+                                                     ``.wcs`` or the ``.uncertainty`` value.
 STC-S         ``toSTCS()``, ``fromSTCS()``           exchange with VO services; no uncertainty
 DS9           ``toDS9()`` (write only)               showing a region in DS9
 MOC           ``toMoc()``                            coverage and indexing; to a cell size

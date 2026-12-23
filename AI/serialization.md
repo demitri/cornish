@@ -6,7 +6,10 @@ independent DS9 reader; CI installs it). STC-S is in `region.py`.
 ## AST text
 
 `toAstString()` is the object's dump; `fromAstString()` reads exactly one region
-and raises on anything after it. It is the storage format (pickle uses it).
+and raises on anything after it. It is the storage format; pickle uses the same
+dump and also keeps the Python attributes. After `fromAstString`, `.wcs` and
+`.uncertainty` are `None` (the AST object still has its uncertainty), and a
+circle cannot be dilated or scaled.
 
 The round trip keeps the region, not the text: AST can read a polygon back with
 its vertices reversed and `Negated` (so `isNegated`) flipped. Membership is
@@ -25,10 +28,17 @@ the text names the same region of sky.
   winding.
 - The tree is reduced to "union of shapes, without a union of shapes". Excludes
   take from every include, so a difference inside a union raises.
-- The result is compared with `pointinregion` 1 arcsec either side of each
-  boundary before it is returned. Longitudes are passed in [0, 360): a region
+- The result is compared with `pointinregion` before it is returned: 1 arcsec
+  (less for small shapes) either side of up to 24 places on each boundary. A
+  sharp tip or thin sliver that only AST sees differently can pass. Longitudes are passed in [0, 360): a region
   mapped by something not periodic in longitude answers differently at -1, and
   raises.
+
+Sky systems that depend on an observer or a date (`AZEL`, `GAPPT`,
+`HELIOECLIPTIC`, unknown) raise.
+
+A union built by repeated `|` is as deep as it is long, and `toDS9` recurses and
+dumps each subtree: build long unions with `a.union(*others)`.
 
 What AST does that this works round:
 

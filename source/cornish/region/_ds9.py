@@ -7,7 +7,7 @@ from the region's defining geometry: each leaf's boundary, in the frame it was
 defined in, is carried to ICRS, and a side that does not stay within
 :data:`TOLERANCE` of a great circle gets vertices until it does. The region
 itself is not changed. Before the text is returned, what it says is compared
-with AST's membership on both sides of every boundary.
+with AST's membership at sample positions either side of its boundaries.
 
 A region that the format cannot say raises
 :class:`~cornish.exc.SerializationNotPossible`.
@@ -44,7 +44,7 @@ _MAX_POLYGON_REACH = 89 * u.deg
 
 #: Sky systems whose positions do not depend on an observer's place or the date of observation.
 _SKY_SYSTEMS = frozenset(("ICRS", "J2000", "FK5", "FK4", "FK4-NO-E", "GALACTIC",
-                          "SUPERGALACTIC", "ECLIPTIC", "HELIOECLIPTIC"))
+                          "SUPERGALACTIC", "ECLIPTIC"))
 
 
 class _Kind(StrEnum):
@@ -484,8 +484,8 @@ def _terms(node:Ast.Region, outer:list) -> _Terms:
 
 def _check_against_region(region:Ast.Region, to_icrs:list, include:list, exclude:list):
 	'''
-	Compare what the lines say with AST's membership: beside every boundary, in
-	every shape and around the sky.
+	Compare what the lines say with AST's membership: at positions beside the
+	boundaries, in every shape and around the sky.
 
 	:raises cornish.exc.SerializationNotPossible: they disagree
 	'''

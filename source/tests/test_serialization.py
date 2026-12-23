@@ -296,6 +296,8 @@ def raw_ellipse():
 	(lambda: ASTBox.fromCentreAndCorner(icrs(), centre=[180, 0], corner=[280, 10]), "half the sky"),
 	(lambda: ASTCircle(frame=Ast.Frame(2), center=(5, 5), radius=2), "on the sky"),
 	(lambda: ASTCircle(frame=sky_frame("AZEL"), center=(5, 5), radius=2), "'AZEL' system"),
+	# longitude is measured from the Sun, so it means a different place each day
+	(lambda: ASTCircle(frame=sky_frame("HELIOECLIPTIC"), center=(5, 5), radius=2), "'HELIOECLIPTIC' system"),
 	(lambda: ASTMoc.fromString("5/100"), "'Moc' region cannot"),
 ])
 def test_what_ds9_cannot_say_raises(make, message):
