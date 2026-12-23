@@ -3,6 +3,7 @@ from __future__ import annotations # remove in Python 3.10
 
 import os
 import math
+import itertools
 import logging
 import numbers
 import warnings
@@ -691,10 +692,11 @@ class ASTPolygon(ASTRegion):
 		# polygons of a few arcseconds.
 		lon, lat = vertices
 		points = np.array([np.cos(lat)*np.cos(lon), np.cos(lat)*np.sin(lon), np.sin(lat)]).T
-		# the fan is undefined if a vertex is opposite its apex
-		normal = np.cross(points[0], points[1] - points[0])
-		normal /= np.linalg.norm(normal)
-		apex = next(a for a in (*points, normal, -normal) if np.min(1 + points @ a) > 1e-9)
+		# The fan is undefined if a vertex is opposite its apex. Should every
+		# vertex have its opposite in the polygon, one of n + 1 other directions
+		# is free, since n vertices cannot be opposite them all.
+		others = (np.array([math.cos(k), math.sin(k), 0.3]) / math.hypot(1, 0.3) for k in range(len(points) + 1))
+		apex = next(a for a in itertools.chain(points, others) if np.min(1 + points @ a) > 1e-9)
 
 		total = 0.0
 		for b, c in zip(points, np.roll(points, -1, axis=0)):

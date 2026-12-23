@@ -91,6 +91,8 @@ sky_polygon_area_tests = {
 	"arcsec": ([(10, 45), (10.0002, 45), (10.0002, 45.00014), (10, 45.00014)], (10.0001, 45.00007)),
 	# each vertex has its opposite among the others
 	"antipodal_vertices": ([(0, 10), (90, 50), (180, -10), (270, -50)], (0, 89)),
+	# a hemisphere, with the opposite of every vertex, and of every side's pole
+	"octahedron_vertices": ([(0, 0), (90, 0), (180, 0), (0, 90), (270, 0), (0, -90)], (45, 30)),
 }
 
 @pytest.mark.parametrize("latitude_first", [False, True])
