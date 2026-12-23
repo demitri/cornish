@@ -223,7 +223,9 @@ class ASTBox(ASTRegion):
 		in). Vertices are added along those two sides until the polygon is within
 		``maxerr`` of them. No vertices are added to the other two sides, which
 		are great circles, nor where the corners are enough (a side on the
-		equator, or a side short enough). The box itself is not changed.
+		equator, or a side short enough). The box itself is not changed. In a box
+		mapped by more than a rotation of the sphere every side is followed, as far
+		as points a quarter of the way along each arc show its shape.
 
 		A box in a frame that is not on the sky, or mapped to the sky from such a
 		frame, gives the polygon of its four corners.
@@ -322,6 +324,8 @@ class ASTBox(ASTRegion):
 		in longitude and latitude) until the image of each is within ``tolerance``
 		of the great circle between its ends. A rotation keeps great circles, so
 		adds nothing to what the defining frame needs; another mapping need not.
+		Each side is tested at its quarter points, so a mapping that wiggles on a
+		scale shorter than that is not followed.
 		'''
 		latitude_first = int(self.astObject.get("LatAxis")) == 1
 
