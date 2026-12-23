@@ -243,6 +243,12 @@ def test_box_outline_to_the_pole_across_ra0_and_mapped():
 	assert len(lune.points) == 4
 	assert lune.area.to_value(u.sr) == pytest.approx(np.pi)
 
+	# the complement of a wide thin box, whose sides alone don't say which side is in
+	thin = ASTBox.fromCorners(ASTICRSFrame(), corners=[(0, -0.002), (170, 0.002)])
+	thin.negate()
+	outside = thin.toPolygon()
+	assert outside.containsPoint((85, 10)) and not outside.containsPoint((85, 0))
+
 	box = ASTBox.fromCorners(ASTICRSFrame(), corners=[(10, 60), (20, 70)])
 	galactic = Ast.SkyFrame("System=Galactic")
 	mapped = box.regionWithMapping(box.frame().astObject.convert(galactic), galactic)

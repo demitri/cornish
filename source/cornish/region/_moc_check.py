@@ -50,7 +50,8 @@ def checked_cells(ast_region:Ast.Region, make:Callable[[Ast.Region], Ast.Moc]) -
 	except Ast.AstError as e:
 		failure = e # AST cannot make the map of this copy; reported below
 	else:
-		if _agrees(region, cells):
+		# for a region with no width the copy is empty, which no check can fault
+		if cells.MocLength and _agrees(region, cells):
 			return cells
 
 	raise IncorrectMOC(

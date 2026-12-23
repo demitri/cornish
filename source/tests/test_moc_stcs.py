@@ -724,12 +724,16 @@ def test_moc_of_a_side_on_a_meridian(make, area):
 def test_moc_that_cannot_be_made_is_refused():
 	''' A side 0.001 degrees past a meridian, and a hole too small to hold a cell centre. '''
 	tiny_hole = ~ASTCircle(center=[30.1, 20.3], radius=2 * u.arcmin)
-	for region in (ASTRegion.fromAstObject(meridian_box(east=90.001)), tiny_hole):
+	# positions alone have no width, so the copy moved inward is empty
+	dots = Ast.PointList(Ast.SkyFrame("System=ICRS"), [[0.5, 1.0, 2.0], [0.1, 0.2, 0.3]])
+	for region in (ASTRegion.fromAstObject(meridian_box(east=90.001)), tiny_hole, dots):
 		moc = ASTMoc(max_order=9)
 		moc.add(ASTCircle(center=[200.0, -30.0], radius=5 * u.deg))
 		before = moc.toString()
-		for make in (lambda: moc.add(region), lambda: region.toMoc(max_order=9),
-		             lambda: region.mocString(max_order=9)):
+		makers = [lambda: moc.add(region)]
+		if region is not dots: # a raw pyast region, which cornish does not wrap
+			makers += [lambda: region.toMoc(max_order=9), lambda: region.mocString(max_order=9)]
+		for make in makers:
 			with pytest.raises(IncorrectMOC, match="astAddRegion"):
 				make()
 		assert moc.toString() == before

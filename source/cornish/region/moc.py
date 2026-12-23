@@ -320,7 +320,9 @@ class ASTMoc(ASTRegion):
 	:param ast_object: an existing :class:`starlink.Ast.Moc` object to wrap
 	:param max_order: HEALPix order of the finest cells used, 1..27
 	:param min_order: HEALPix order of the grid AST starts from when adding a
-		region; a piece of the region smaller than such a cell can be missed.
+		region; a piece of the region smaller than such a cell can be missed, and
+		an add that misses one the check can see raises
+		:class:`~cornish.exc.IncorrectMOC`.
 		The default, ``max_order - 1``, finds every cell whose centre is in the
 		region, except some along parts narrower than one cell. A lower value is
 		faster for large regions at high orders (the time grows with the area of
@@ -364,6 +366,7 @@ class ASTMoc(ASTRegion):
 		:param region: the region to cover; must be defined in a sky frame
 		:param max_order: HEALPix order of the finest cells used (see class docstring); 10 if neither is given
 		:param resolution: instead of ``max_order``, the largest acceptable cell size (an angle)
+		:raises cornish.exc.IncorrectMOC: AST's map of the region does not match it
 		'''
 		moc = cls(max_order=_order_for(max_order, resolution))
 		moc.add(region)
@@ -583,6 +586,9 @@ class ASTMoc(ASTRegion):
 		above that (``fromImageMask`` picks orders 16 to 21 for sharp images). A
 		MOC made with a lower ``min_order`` hands it on and is cheaper, at the
 		risk of missing what is smaller than its starting cells.
+
+		:raises cornish.exc.IncorrectMOC: a region operand's map does not match it
+		  (also from :meth:`intersection` and :meth:`subtract`)
 		'''
 		return self._combined(others, Ast.OR, "union")
 

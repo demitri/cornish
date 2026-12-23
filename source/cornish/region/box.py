@@ -242,9 +242,28 @@ class ASTBox(ASTRegion):
 		if bridge.is_sky(self.astObject):
 			frame_set, frame, points = self._definingPoints()
 			if bridge.is_sky(frame):
+				if self.isNegated:
+					return self._complementPolygon(maxerr)
 				return self._orientedPolygon(self._outline(frame_set, frame, points, maxerr))
 
 		return self._cornerPolygon()
+
+	def _complementPolygon(self, maxerr) -> ASTPolygon:
+		'''
+		:meth:`toPolygon` of a negated sky box: the polygon of the box, wound the
+		other way. Only the box itself can be checked against its polygon: every
+		point outside its bounding circle is a member of the complement.
+		'''
+		from .polygon import ASTPolygon # avoid circular import
+		ast_box = self.astObject.copy()
+		ast_box.negate()
+		box = ASTBox(ast_object=ast_box)
+		polygon = ASTPolygon(frame=self, points=box.toPolygon(maxerr=maxerr).points[::-1])
+		if polygon.astObject.pointinregion(box._interiorProbePoint()):
+			raise ValueError("toPolygon: no polygon through the boundary points reproduces this region "
+			                 "(AST takes its inside for part of it, wound either way).")
+		polygon.wcs = self.wcs
+		return polygon
 
 	def _cornerPolygon(self) -> ASTPolygon:
 		''' The polygon of the four corners, in the frame of this region. '''
