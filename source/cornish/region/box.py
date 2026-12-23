@@ -9,6 +9,8 @@ beyond a specific means to define it, i.e. a corner and center or two corner poi
 
 from __future__ import annotations # remove in Python 3.10
 
+import math
+import re
 import logging
 from typing import Union, Iterable
 
@@ -242,16 +244,57 @@ class ASTBox(ASTRegion):
 
 		return self._orientedPolygon(polygon_points)
 
+	def _definingSkyPoints(self) -> np.ndarray:
+		'''
+		The centre and a corner as ((lon, lat), (lon, lat)) in radians, in the
+		sky frame the box was defined in: the only one where its sides follow the
+		axes. A box mapped to another system (e.g. ICRS to galactic) keeps them.
+
+		:raises NotImplementedError: the box was not defined on a sky frame
+		'''
+		try:
+			frame_set_dump = bridge.dump_value(self.astObject, "FrmSet")
+		except KeyError:
+			# never mapped: the current frame is the defining one
+			frame = self.astObject.getregionframe()
+			points = self.astObject.getregionpoints().T
+		else:
+			# pyast has no astGetRegionFrameSet, and getregionpoints() answers in
+			# the current frame, so both are read from the dump
+			from ..channel.channel_io import ListSource # avoid circular import
+			frame = Ast.Channel(ListSource(frame_set_dump), None).read().getframe(Ast.BASE)
+			values = re.findall(r"X(\d+) = (\S+)", bridge.dump_value(self.astObject, "Points"))
+			points = np.array([float(value) for _, value in sorted(values, key=lambda v: int(v[0]))]).reshape(2, 2)
+		if not frame.isaskyframe():
+			raise NotImplementedError("The area of a box mapped to the sky from a frame that is not "
+			                          "a sky frame has not been written.")
+		if int(frame.get("LatAxis")) == 1:
+			points = points[:, ::-1]
+		return points
+
 	@property
 	def area(self) -> u.Quantity:
 		'''
 		The area of the box within its frame (e.g. on a Cartesian plane or sphere).
+
+		On a sky frame, the area of what :meth:`containsPoint` calls inside (the
+		full sky minus the box, if negated). Two sides of a box are lines of
+		constant latitude, in the frame the box was defined in, so this differs
+		from the area of :meth:`toPolygon`.
 		'''
 		frame = self.frame() # create variable here as frame() creates a copy
 
 		if frame.isSkyFrame:
-			# Girard's theorem on the box's four-vertex polygon
-			return self.toPolygon().area.to(u.deg * u.deg)
+			(centre_lon, centre_lat), (corner_lon, corner_lat) = self._definingSkyPoints()
+			# AST takes the shorter way in longitude from the centre to the corner
+			half_width = abs((corner_lon - centre_lon + math.pi) % (2*math.pi) - math.pi)
+			half_height = abs(corner_lat - centre_lat)
+			south = max(centre_lat - half_height, -math.pi/2)
+			north = min(centre_lat + half_height, math.pi/2)
+			area = 2 * half_width * (math.sin(north) - math.sin(south))
+			if self.isNegated:
+				area = 4 * math.pi - area
+			return (area * u.sr).to(u.deg * u.deg)
 
 		elif frame.system == 'Cartesian' and frame.domain == "GRID":
 

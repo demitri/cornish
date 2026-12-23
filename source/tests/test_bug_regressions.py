@@ -55,7 +55,8 @@ def test_polygon_area_does_not_print():
 	with contextlib.redirect_stdout(buffer):
 		area = polygon.area
 	assert buffer.getvalue() == ""
-	assert area.to(u.sr).value == pytest.approx(np.pi / 2)
+	# these vertices, in this order, bound the outside of the octant
+	assert area.to(u.sr).value == pytest.approx(7 * np.pi / 2)
 
 
 def test_frameset_from_raw_ast_frames():

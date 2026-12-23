@@ -154,7 +154,6 @@ class ASTPolygon(ASTRegion):
 		On a longitude-first header, a field with a side of about an arcsecond or
 		less can come out silently wrong. In either axis order, a field tens of
 		degrees wide covers more sky than the image.
-		``area`` is wrong for image footprints in either axis order.
 		'''
 		if header is None:
 			raise ValueError("A FITS header must be provided.")
@@ -407,7 +406,6 @@ class ASTPolygon(ASTRegion):
 		of the hull, and a hull with a side under about an arcminute may be refused
 		(``ValueError``). ``bounds`` and ``boundingCircle()`` can be silently wrong
 		there.
-		``area`` is wrong for image footprints in either axis order.
 		'''
 		if points is None:
 			raise ValueError("Coordinate points must be provided to create a polygon.")
@@ -673,46 +671,36 @@ class ASTPolygon(ASTRegion):
 	@property
 	def area(self) -> astropy.units.quantity.Quantity:
 		'''
-		Returns the area of the polygon as an :class:`astropy.units.quantity.Quantity`. [Not yet implemented for non-sky frames.]
+		The area of the polygon as an :class:`astropy.units.quantity.Quantity`
+		in steradians: the area of what :meth:`containsPoint` calls inside, so for
+		a polygon that is the outside of a shape, the full sky minus the shape.
+		The sides are great circles. [Not yet implemented for non-sky frames.]
 		'''
-		# See: https://stackoverflow.com/questions/1340223/calculating-area-enclosed-by-arbitrary-polygon-on-earths-surface
-		# Multiple useful answers on that page.
-		# see also: https://github.com/anutkk/sphericalgeometry/blob/master/sphericalgeometry/highlevel.py#L145
-		#           https://github.com/spacetelescope/spherical_geometry/blob/fbdc54aa5e5953c5b22723c0982a5f0b45ab2d39/spherical_geometry/polygon.py#L525
-
-		frame = self.frame() # create variable here as frame() creates a copy
-
-		if frame.isSkyFrame:
-
-			# This is Girard's theorem.
-
-			angles = list() # unit: radians
-			points = self.points
-			n = len(points)
-
-			for idx, v in enumerate(points):
-				if idx == 0:
-					p1 = points[-1]
-				else:
-					p1 = points[idx-1]
-				if idx == n-1:
-					p2 = points[0]
-				else:
-					p2 = points[idx+1]
-
-				angle = frame.angle(vertex=v, points=(p1,p2)) # -> Quantity
-				# reading out the interior ANGLE in radians — a property of the
-				# result, not a coordinate conversion (gate-allowlisted)
-				angles.append(angle.to(u.rad).value)
-
-			sum_of_polygon_angles = sum(angles) # radians
-			area_sr = (sum_of_polygon_angles - (n-2) * math.pi) * u.sr
-			return area_sr
-
-		else:
-
+		if not self.frame().isSkyFrame:
 			# Ref: https://mathworld.wolfram.com/PolygonArea.html
 			raise NotImplementedError("The area calculation for a polygon in a non-sky frame has not been implemented.")
+
+		vertices = self.astObject.getregionpoints() # (2, n), frame units: radians
+		if int(self.astObject.get("LatAxis")) == 1:
+			# the geometry is worked longitude first: on a latitude-first frame
+			# AST's angle() returns pi/2 minus the angle instead of its negative
+			vertices = vertices[::-1]
+		if self.isNegated:
+			vertices = vertices[:, ::-1]
+
+		# a repeated vertex (e.g. a ring closed on its first point) has no angle
+		previous = np.roll(vertices, 1, axis=1)
+		separation = np.hypot((vertices[0] - previous[0] + math.pi) % (2*math.pi) - math.pi,
+		                      vertices[1] - previous[1])
+		vertices = np.ascontiguousarray(vertices[:, separation > 1e-12])
+
+		# Girard's theorem. AST's angle is signed, -pi to pi; with the vertices in
+		# this order the interior angle is its negative, taken in 0 to 2 pi.
+		sky = Ast.SkyFrame()
+		n = vertices.shape[1]
+		interior_angles = [(-sky.angle(vertices[:, i-1], vertices[:, i], vertices[:, (i+1) % n])) % (2*math.pi)
+		                   for i in range(n)]
+		return (sum(interior_angles) - (n-2) * math.pi) * u.sr
 
 	def toPolygon(self, npoints=200, maxerr:astropy.units.Quantity=1.0*u.arcsec) -> ASTPolygon:
 		'''
