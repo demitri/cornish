@@ -32,7 +32,8 @@ from .. import _pyast_bridge as bridge
 #: The largest distance between a region's boundary and the one written.
 TOLERANCE = 0.1 * u.arcsec
 
-#: Distance from a boundary at which the text is compared with the region.
+#: Distance from a boundary at which the text is compared with the region; less
+#: for a shape too small for it (half its radius or width).
 _PROBE_DISTANCE = 1.0 * u.arcsec
 #: Boundary positions compared per shape.
 _PROBES_PER_SHAPE = 24
@@ -118,10 +119,12 @@ class _Circle:
 	def middle(self) -> np.ndarray:
 		return self.centre
 
-	def probes(self, distance:float) -> np.ndarray:
+	def probes(self, distance:float) -> tuple:
+		''' positions either side of the boundary, and their distance from it '''
+		distance = min(distance, self.radius / 2)
 		angles = 2 * np.pi * np.arange(_PROBES_PER_SHAPE) / _PROBES_PER_SHAPE
 		return np.concatenate([_ring(self.centre, radius, angles)
-		                       for radius in (max(self.radius - distance, 0), self.radius + distance)])
+		                       for radius in (self.radius - distance, self.radius + distance)]), distance
 
 	def line(self) -> str:
 		lon, lat = _degrees(self.centre[None, :])[:, 0]
@@ -200,14 +203,20 @@ class _Polygon:
 	def middle(self) -> np.ndarray:
 		return self._middle
 
-	def probes(self, distance:float) -> np.ndarray:
+	def probes(self, distance:float) -> tuple:
+		''' positions either side of the boundary, and their distance from it '''
+		# twice the area over the perimeter: about the radius of a round shape, the width of a thin one
+		x, y = self.flat.T
+		area = 0.5 * abs(np.sum(x * np.roll(y, -1) - y * np.roll(x, -1)))
+		perimeter = np.sum(np.hypot(np.roll(x, -1) - x, np.roll(y, -1) - y))
+		distance = min(distance, area / perimeter)
 		count = len(self.vertices)
 		sides = np.unique(np.linspace(0, count - 1, min(count, _PROBES_PER_SHAPE)).astype(int))
 		start = self.vertices[sides]
 		end = self.vertices[(sides + 1) % count]
 		middle = _unit(start + end)
 		normal = _unit(np.cross(start, end))
-		return _unit(np.concatenate([middle + distance * normal, middle - distance * normal]))
+		return _unit(np.concatenate([middle + distance * normal, middle - distance * normal])), distance
 
 	def line(self) -> str:
 		values = ",".join(f"{lon:.10f},{lat:.10f}" for lon, lat in _degrees(self.vertices).T)
@@ -483,11 +492,11 @@ def _check_against_region(region:Ast.Region, to_icrs:list, include:list, exclude
 	distance = bridge.to_frame_distance(_PROBE_DISTANCE, _icrs())
 	shapes = include + exclude
 	around = [np.array(v, dtype=float) for v in np.ndindex(3, 3, 3) if v != (1, 1, 1)]
-	probes = [_unit(v - 1) for v in around]
+	groups = [(np.array([_unit(v - 1) for v in around]), distance)]
 	for shape in shapes:
-		probes.extend(shape.probes(distance))
-		probes.extend((shape.inside_point(), -shape.middle()))
-	probes = np.array(probes)
+		points, near = shape.probes(distance)
+		groups.append((points, near))
+		groups.append((np.array([shape.inside_point(), -shape.middle()]), near))
 
 	def said(points:np.ndarray) -> np.ndarray:
 		inside = np.zeros(len(points), dtype=bool)
@@ -502,12 +511,13 @@ def _check_against_region(region:Ast.Region, to_icrs:list, include:list, exclude
 		expected = said(points)
 		return [bool(region.pointinregion(native[:, i])) != expected[i] for i in range(len(points))]
 
-	for point, wrong in zip(probes, differs(probes)):
-		# AST's polygon containment has isolated wrong answers: the neighbours must agree
-		if wrong and all(differs(_ring(point, distance / 4, np.arange(4) * np.pi / 2))):
-			lon, lat = _degrees(point[None, :])[:, 0]
-			raise _refuse(f"the text made for this region disagrees with it at ICRS "
-			              f"({lon:.6f}, {lat:.6f}), so it is not returned.")
+	for probes, near in groups:
+		for point, wrong in zip(probes, differs(probes)):
+			# AST's polygon containment has isolated wrong answers: the neighbours must agree
+			if wrong and all(differs(_ring(point, near / 4, np.arange(4) * np.pi / 2))):
+				lon, lat = _degrees(point[None, :])[:, 0]
+				raise _refuse(f"the text made for this region disagrees with it at ICRS "
+				              f"({lon:.6f}, {lat:.6f}), so it is not returned.")
 
 
 def to_ds9(region:Ast.Region) -> str:

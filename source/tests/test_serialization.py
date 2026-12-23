@@ -262,12 +262,17 @@ def test_latitude_first_frame():
 		assert np.array_equal(ds9.contains(lon, lat), truth)
 
 
-def test_region_that_answers_differently_round_the_sky_raises():
-	''' a linear pixel to sky map across longitude 0: containsPoint sees only half of it '''
-	shear = Ast.MatrixMap([[0.001, 0.0005], [0.0, 0.001]])
-	circle = Ast.Circle(Ast.Frame(2), 1, [10, 10], [20])
-	mapped = ASTRegion.fromAstObject(circle.mapregion(shear, sky_frame("ICRS")))
-	assert mapped.containsPoint((0.1, 0.5))
+SECOND_OF_ARC = np.radians(ARCSEC)
+
+
+@pytest.mark.parametrize("make, mapping", [
+	(lambda pixels: Ast.Circle(pixels, 1, [10, 10], [20]), Ast.MatrixMap([[0.001, 0.0005], [0.0, 0.001]])),
+	# smaller than the distance from a boundary at which the text is usually compared
+	(lambda pixels: Ast.Circle(pixels, 1, [0, 0.3], [SECOND_OF_ARC]), Ast.UnitMap(2)),
+], ids=["sheared", "one arcsec circle"])
+def test_region_that_answers_differently_round_the_sky_raises(make, mapping):
+	''' a linear map to the sky across longitude 0: containsPoint sees only half of it '''
+	mapped = ASTRegion.fromAstObject(make(Ast.Frame(2)).mapregion(mapping, sky_frame("ICRS")))
 	with pytest.raises(SerializationNotPossible, match="disagrees"):
 		mapped.toDS9()
 
