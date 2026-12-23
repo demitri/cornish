@@ -206,8 +206,8 @@ So an image that goes round the sky, runs past a pole or off its projection, or 
 edges far from great circles (a wide field of most projections other than TAN)
 raises `ValueError`. There is no other way of building such a footprint.
 
-- A side under about an arcsecond is near AST's precision: membership there has
-  isolated wrong answers.
+- Membership in a returned footprint has AST's isolated wrong answers (defect 4
+  below) at any size, and more of them for a side under about an arcsecond.
 - Some ordinary headers raise `ValueError` because AST finds its polygon
   degenerate (a plain SIN field of 1 degree at Dec 45 is one).
 - AST's reading of the header is taken as the truth, and it is wrong for some
