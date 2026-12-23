@@ -195,10 +195,14 @@ polygon built directly from points on such a frame gets no such check.
 
 - A longitude-first field with a side of about an arcsecond or less can be
   silently wrong (the side check above runs on latitude-first frames only).
-- A wide field covers too much sky, or from 170 degrees the wrong sky, silently: AST's four-corner polygon passes
-  the boundary check while its great-circle sides bulge outwards. CAR, 1 degree
-  per pixel, on the equator: 100 x 40 degrees gives 5110 deg2 for 3919, 150 x 60
-  gives 14159 for 8594. At 200 degrees wide it raises.
+- A wide field is silently wrong: AST's four-corner polygon passes the boundary
+  check while its great-circle sides bulge outwards. CAR, 1 degree per pixel, on
+  the equator, covers too much sky: 100 x 40 degrees gives 5110 deg2 for 3919,
+  150 x 60 gives 14159 for 8594; at 200 degrees wide it raises. Away from the
+  equator it also misses part of the image (13% at 40 x 10 degrees, Dec 40), and
+  a long narrow one can return most of the sky (70 x 10, Dec 40).
+- Some headers whose image runs past a pole (CEA, SFL, AIT, MOL) and an image
+  spanning 360 degrees of CAR crash the process inside AST's `mapregion`.
 - Plain SIN and ZEA headers, and some rotated CAR ones, raise.
 
 ## Review state

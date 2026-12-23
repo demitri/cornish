@@ -154,7 +154,8 @@ class ASTPolygon(ASTRegion):
 		``boundingCircle()`` can be silently wrong there.
 		On a longitude-first header, a field with a side of about an arcsecond or
 		less can come out silently wrong. In either axis order, a field tens of
-		degrees wide covers more sky than the image.
+		degrees wide can come out silently wrong: too much sky, and away from
+		the equator not all of the image either, or most of the sky.
 		'''
 		if header is None:
 			raise ValueError("A FITS header must be provided.")
