@@ -244,3 +244,16 @@ def test_box_outline_to_the_pole_across_ra0_and_mapped():
 	assert len(outline.points) == _arcs(10, 60) + _arcs(10, 70) + 2
 	assert outline.area.to_value(u.sr) == pytest.approx(
 		np.radians(10) * (np.sin(np.radians(70)) - np.sin(np.radians(60))), rel=1e-5)
+
+def test_box_outline_follows_a_mapping_that_bends_meridians():
+	'''
+	Under x' = x + 2 y**2 (radians) every side of a box is a curve: at latitude 65
+	the box from longitude 10 to 20 lies from 157.48 to 167.48.
+	'''
+	box = ASTBox.fromCorners(ASTICRSFrame(), corners=[(10, 60), (20, 70)])
+	bend = Ast.MathMap(2, 2, ["u = x + 2*y*y", "v = y"], ["x = u - 2*v*v", "y = v"])
+	bent = box.regionWithMapping(bend, Ast.SkyFrame("System=ICRS"))
+	polygon = bent.toPolygon(maxerr=1*u.arcsec)
+	shift = np.degrees(2 * np.radians(65)**2)
+	for lon, inside in ((9.99, False), (10.01, True), (19.99, True), (20.01, False)):
+		assert polygon.containsPoint((lon + shift, 65)) == inside

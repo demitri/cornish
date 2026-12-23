@@ -280,7 +280,7 @@ class ASTBox(ASTRegion):
 			''' The vertices of the side at ``latitude``, west to east, as (lon, lat). '''
 			distance = abs(latitude)
 			if math.pi/2 - distance < 1e-10:
-				return [(west, latitude)] # the side is the pole itself
+				return [(west, latitude), (west + width, latitude)] # both ends of the side are the pole
 			# A great circle arc between two points of a parallel, dlon apart, is
 			# furthest from it half way, at atan(tan(lat) / cos(dlon/2)).
 			step = math.pi
@@ -292,14 +292,61 @@ class ASTBox(ASTRegion):
 			count = max(math.ceil(width / step), int(width // math.pi) + 1)
 			return [(west + width * i / count, latitude) for i in range(count + 1)]
 
-		north = side(min(centre_lat + half_height, math.pi/2))
-		south = side(max(centre_lat - half_height, -math.pi/2))
+		north_latitude = min(centre_lat + half_height, math.pi/2)
+		south_latitude = max(centre_lat - half_height, -math.pi/2)
+		north, south = side(north_latitude), side(south_latitude)
 		outline = np.array(north + south[::-1]).T
-		if int(frame.get("LatAxis")) == 1:
-			outline = outline[::-1]
+		defined_latitude_first = int(frame.get("LatAxis")) == 1
+
+		def mapped(vertices:np.ndarray) -> np.ndarray:
+			''' (lon, lat) of the defining frame in the frame of this region, in its axis order. '''
+			if defined_latitude_first:
+				vertices = vertices[::-1]
+			return vertices if frame_set is None else frame_set.tran(vertices, True)
+
 		if frame_set is not None:
-			outline = frame_set.tran(outline, True)
-		return bridge.from_frame_units(outline, self.astObject)
+			outline = self._followMapping(outline, mapped, tolerance, maxerr)
+		# a side on a pole is one vertex
+		repeated = []
+		if math.pi/2 - abs(north_latitude) < 1e-10:
+			repeated.append(1)
+		if math.pi/2 - abs(south_latitude) < 1e-10:
+			repeated.append(outline.shape[1] - 1)
+		if repeated:
+			outline = np.delete(outline, repeated, axis=1)
+		return bridge.from_frame_units(mapped(outline), self.astObject)
+
+	def _followMapping(self, outline:np.ndarray, mapped, tolerance:float, maxerr) -> np.ndarray:
+		'''
+		Halve the sides of ``outline`` (in the defining frame, where each is linear
+		in longitude and latitude) until the image of each is within ``tolerance``
+		of the great circle between its ends. A rotation keeps great circles, so
+		adds nothing to what the defining frame needs; another mapping need not.
+		'''
+		latitude_first = int(self.astObject.get("LatAxis")) == 1
+
+		def vectors(vertices:np.ndarray) -> np.ndarray:
+			lon, lat = mapped(vertices)[::-1] if latitude_first else mapped(vertices)
+			return np.array([np.cos(lat)*np.cos(lon), np.cos(lat)*np.sin(lon), np.sin(lat)]).T
+
+		for _ in range(30):
+			step = np.roll(outline, -1, axis=1) - outline
+			start = vectors(outline)
+			normal = np.cross(start, np.roll(start, -1, axis=0))
+			length = np.linalg.norm(normal, axis=1)
+			split = np.zeros(outline.shape[1], dtype=bool)
+			for fraction in (0.25, 0.5, 0.75):
+				point = vectors(outline + fraction * step)
+				away = np.abs(np.sum(point * normal, axis=1)) / np.where(length > 1e-12, length, 1)
+				away = np.where(length > 1e-12, away, np.linalg.norm(point - start, axis=1))
+				split |= away > tolerance * (1 + 1e-6) + 1e-12
+			if not split.any():
+				return outline
+			where = np.nonzero(split)[0]
+			outline = np.insert(outline, where + 1, outline[:, where] + 0.5 * step[:, where], axis=1)
+			if outline.shape[1] > 10**6:
+				break
+		raise ValueError(f"toPolygon: the sides of this mapped box can't be followed to {maxerr}.")
 
 	def _definingPoints(self) -> tuple:
 		'''
