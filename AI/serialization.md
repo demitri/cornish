@@ -37,8 +37,10 @@ the text names the same region of sky.
 Sky systems that depend on an observer or a date (`AZEL`, `GAPPT`,
 `HELIOECLIPTIC`, unknown) raise.
 
-A union built by repeated `|` is as deep as it is long, and `toDS9` recurses and
-dumps each subtree: build long unions with `a.union(*others)`.
+A compound built by repeating `|` or `-` is as deep as the chain is long, and
+`toDS9` recurses and dumps each subtree. Build a long union with
+`a.union(*others)`, and take many shapes away at once:
+`field - stars[0].union(*stars[1:])`.
 
 What AST does that this works round:
 

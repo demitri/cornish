@@ -870,6 +870,10 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		changed. Regions in FK4, FK5, galactic and the other fixed sky systems
 		are converted to ICRS. There is no DS9 reader here.
 
+		To combine or take away many shapes, use one ``union``
+		(``field - stars[0].union(*stars[1:])``): a chain of ``|`` or ``-`` nests
+		as deep as it is long, which this method is slow on and may not survive.
+
 		Before it is returned the text is compared with this region at sample
 		positions either side of its boundaries.
 
