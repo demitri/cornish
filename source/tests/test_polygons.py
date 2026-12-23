@@ -417,9 +417,10 @@ def test_pickled_polygon_keeps_isNegated(latitude_first, negate, step, south):
 	assert [restored.containsPoint(p) for p in probes] == [polygon.containsPoint(p) for p in probes]
 
 
-def test_car_move_that_loses_the_reference_pixel_is_undone():
-	''' 10 degree pixels: AST's move leaves positions only where the header as written has none '''
-	header = _car(CRPIX1=95.0, CD1_2=-10.0, CD2_1=10.0)
+@pytest.mark.parametrize("scale", [10.0, 30.0])
+def test_car_move_that_loses_the_reference_pixel_is_undone(scale):
+	''' large pixels: AST's move leaves positions only where the header as written has none '''
+	header = _car(CRPIX1=95.0, CD1_2=-scale, CD2_1=scale)
 	position = ASTFrameSet.fromFITSHeader(header).convertPoints([95.0, 50.5])
 	assert SkyCoord(*position, unit="deg").separation(SkyCoord(40.0, 0.0, unit="deg")).arcsec < 1e-3
 

@@ -78,18 +78,26 @@ def _differ(a:np.ndarray, b:np.ndarray) -> bool:
 	return bool(np.any(separation > _TOLERANCE))
 
 
-def _sample_pixels(header:Ast.FitsChan, linear:Ast.FrameSet, index:int, axes) -> np.ndarray:
+def _sample_pixels(header:Ast.FitsChan, intermediate, naxes:int) -> np.ndarray:
 	'''
-	A grid of pixels, (naxes, n), over the pixel axes that move longitude or
-	latitude in frame ``index``; the other axes stay at the first pixel.
+	Pixels, (naxes, n), over the pixel axes that move longitude or latitude; the
+	other axes stay at the first pixel. They are a grid over the image and a grid
+	over the positions the projection has, brought into the image: an image of
+	large pixels can have all of those between the points of the first.
 	'''
-	naxes = int(linear.getframe(Ast.BASE).get("Naxes"))
 	origin = np.ones((naxes, 1))
-	steps = _tran(linear, index, origin + np.eye(naxes), axes) - _tran(linear, index, origin, axes)
-	moving = np.flatnonzero(np.any(steps != 0, axis=0))
+	matrix = intermediate(origin + np.eye(naxes)) - intermediate(origin)
+	moving = np.flatnonzero(np.any(matrix != 0, axis=0))
+	sizes = [int(_value(header, f"NAXIS{axis + 1}", 1)) for axis in moving]
 	count = max(2, min(_SAMPLES, int(_POINTS ** (1 / max(len(moving), 1)) + 1e-9)))
-	lines = [np.linspace(0.5, int(_value(header, f"NAXIS{axis + 1}", 1)) + 0.5, count) for axis in moving]
+	lines = [np.linspace(0.5, n + 0.5, count) for n in sizes]
 	grid = np.array(list(itertools.product(*lines))).T
+
+	positions = np.array(list(itertools.product(np.linspace(-179, 179, _SAMPLES), np.linspace(-89, 89, _SAMPLES)))).T
+	found = 1 + np.linalg.pinv(matrix[:, moving]) @ (positions - intermediate(origin))
+	found = np.clip(found, 0.5, np.array(sizes)[:, np.newaxis] + 0.5)
+
+	grid = np.hstack([grid, found])
 	pixels = np.ones((naxes, grid.shape[1]))
 	pixels[moving] = grid
 	return pixels
@@ -121,7 +129,13 @@ def read_frame_set(chan:Ast.FitsChan):
 			raise ValueError(f"Cannot check AST's reading of the CAR header (WCS version '{version or ' '}').")
 		index = frames[0]
 		unmoved = _without_move(header, version, naxes)
-		pixels = _sample_pixels(header, linear, index, axes)
+
+		def intermediate(points):
+			''' (x, y) in degrees of ``points``: linear in the pixel position '''
+			crval = [float(_value(header, f"CRVAL{axis}{version}", 0.0)) for axis in axes]
+			return np.degrees(_tran(linear, index, points, axes)) - np.array(crval)[:, np.newaxis]
+
+		pixels = _sample_pixels(header, intermediate, naxes)
 
 		ast_sky = _tran(frame_set, index, pixels, axes)
 		direct = _tran(unmoved, index, pixels, axes)
@@ -132,11 +146,7 @@ def read_frame_set(chan:Ast.FitsChan):
 			# where only a whole turn gives a position. The intermediate longitude
 			# x is linear in the pixel position, so the pixel a whole number of
 			# turns away, which has the same position, can be found.
-			def intermediate(points):
-				crval = [float(_value(header, f"CRVAL{axis}{version}", 0.0)) for axis in axes]
-				return np.degrees(_tran(linear, index, points, axes)) - np.array(crval)[:, np.newaxis]
-
-			origin = pixels[:, :1]
+			origin = np.ones((naxes, 1))
 			matrix = intermediate(origin + np.eye(naxes)) - intermediate(origin)
 			turns = np.zeros((2, pixels.shape[1]))
 			turns[0] = 360 * np.round(intermediate(pixels)[0] / 360)
