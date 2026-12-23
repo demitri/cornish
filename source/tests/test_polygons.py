@@ -265,7 +265,7 @@ def test_box_outline_follows_a_mapping_that_bends_meridians():
 		assert polygon.containsPoint((lon + shift, 65)) == inside
 
 def test_footprint_four_great_circles_cannot_follow_is_refused():
-	''' 200 degrees of RA about the equator, whose sides are parallels: raise, never a wrong polygon. '''
+	''' 200 degrees of RA about the equator, whose sides are parallels, gives no polygon at all. '''
 	header = fits.Header([("NAXIS", 2), ("NAXIS1", 200), ("NAXIS2", 40), ("CTYPE1", "RA---CAR"), ("CTYPE2", "DEC--CAR"),
 	                      ("CRVAL1", 180.0), ("CRVAL2", 0.0), ("CRPIX1", 100.5), ("CRPIX2", 20.5),
 	                      ("CDELT1", -1.0), ("CDELT2", 1.0)])

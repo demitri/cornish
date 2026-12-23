@@ -152,7 +152,9 @@ part too small to hold a cell centre.
 `region/_moc_check.py` checks every MOC made from a region against it (area for
 boxes and polygons; positions clear of the boundary for all), retries with the
 sides moved 1e-5 degrees inward (the region AND its two copies shifted east and
-west), and raises `IncorrectMOC` if that fails too, as it does for an eastern
+west), and raises `IncorrectMOC` if that fails too (also for a self-crossing
+polygon whose crossing is at a vertex lying on another side, which the area
+check does not recognize as crossing), as it does for an eastern
 side 1e-5 degrees or more past such a meridian and for the second fault. A part smaller
 than a `min_order` cell that AST misses is refused the same way.
 

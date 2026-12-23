@@ -234,8 +234,8 @@ class ASTPolygon(ASTRegion):
 			if isinstance(mapped, Ast.Polygon):
 				fast_path_region = ASTPolygon(ast_object=mapped)
 			elif isinstance(mapped, Ast.Box):
-				# four corners, not toPolygon(): a footprint keeps to 'maxvert',
-				# and a field four great circles can't follow raises
+				# four corners, not toPolygon(): a footprint keeps to 'maxvert'. The
+				# great circle sides of a wide field are not checked against it
 				fast_path_region = ASTBox(ast_object=mapped)._cornerPolygon()
 			# a Circle (or anything else) cannot represent the field as an exact
 			# polygon; fall through to the mesh path with its controlled maxerr
