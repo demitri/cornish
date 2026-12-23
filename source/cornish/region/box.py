@@ -265,7 +265,7 @@ class ASTBox(ASTRegion):
 			frame = Ast.Channel(ListSource(frame_set_dump), None).read().getframe(Ast.BASE)
 			values = re.findall(r"X(\d+) = (\S+)", bridge.dump_value(self.astObject, "Points"))
 			points = np.array([float(value) for _, value in sorted(values, key=lambda v: int(v[0]))]).reshape(2, 2)
-		if not frame.isaskyframe():
+		if not bridge.is_sky(frame):
 			raise NotImplementedError("The area of a box mapped to the sky from a frame that is not "
 			                          "a sky frame has not been written.")
 		if int(frame.get("LatAxis")) == 1:
