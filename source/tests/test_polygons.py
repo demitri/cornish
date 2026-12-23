@@ -296,7 +296,9 @@ def car_image(nx, ny, scale=1.0, crval1=180.0, crpix1=None, crpix2=None):
 	(car_image(70, 10, crpix2=-34.5), "of the image would be outside it"),
 	# 150 x 60 degrees on the equator: the sides bulge past the image
 	(car_image(150, 60), "off the image, would be inside it"),
-], ids=["one-pixel-360", "all-round", "past-the-pole", "70x10-at-40", "150x60"])
+	# latitude 35 to 45: the upper side bulges 1.09% of the height past the image
+	(car_image(10, 10, crpix2=-34.5), "off the image, would be inside it"),
+], ids=["one-pixel-360", "all-round", "past-the-pole", "70x10-at-40", "150x60", "10x10-at-40"])
 def test_footprint_that_cannot_be_right_is_refused(header, why):
 	with pytest.raises(ValueError, match=why):
 		ASTRegion.fromFITSHeader(header)
