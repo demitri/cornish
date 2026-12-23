@@ -378,3 +378,17 @@ def test_car_pixels_beyond_half_a_turn_have_no_wrong_position():
 				frames.convertPoints(list(pixel))
 	with pytest.raises(ValueError, match="not on the sky"):
 		ASTPolygon.fromFITSHeader(header)
+
+
+@pytest.mark.parametrize("latitude_first", [False, True], ids=["ra-first", "dec-first"])
+def test_footprint_area(latitude_first):
+	''' a 0.49 degree TAN field: the solid angle of a rectangle on the tangent plane '''
+	ctype, crval = ["RA---TAN", "DEC--TAN"], [150.0, 2.0]
+	if latitude_first:
+		ctype, crval = ctype[::-1], crval[::-1]
+	header = fits.Header([("NAXIS", 2), ("NAXIS1", 1000), ("NAXIS2", 1000), ("CTYPE1", ctype[0]), ("CTYPE2", ctype[1]),
+	                      ("CRVAL1", crval[0]), ("CRVAL2", crval[1]), ("CRPIX1", 500.5), ("CRPIX2", 500.5),
+	                      ("CDELT1", -0.00049), ("CDELT2", 0.00049)])
+	half = np.radians(0.00049) * 500
+	solid_angle = 4 * np.arcsin(half**2 / (1 + half**2))
+	assert ASTPolygon.fromFITSHeader(header).area.to_value(u.sr) == pytest.approx(solid_angle, rel=1e-6)
