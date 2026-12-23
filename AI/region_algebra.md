@@ -132,9 +132,13 @@ keep the two-corner box. `bounds` of an intersection of near-coincident circles
 can still raise the negation message (AST's box for the lens fails the probes),
 and a circle's AST latitude bound can fall a few arcseconds short of its edge.
 
-`ASTBox.toPolygon` on a sky box whose constant-latitude sides bow away from
-the chord edges (e.g. corners `[[8,10],[12,10.01]]`) raises `ValueError`
-rather than returning a polygon that disagrees with the box.
+`ASTBox.toPolygon` adds vertices along a sky box's constant-latitude sides, in
+the frame the box was defined in, until the polygon is within `maxerr` (0.1
+arcsec) of them; meridian sides and a side on the equator get none, and the box
+itself gets no points. A box covering every longitude, or pole to pole, raises
+`ValueError`. A footprint whose pixel box AST maps to a sky box (a CAR image on
+the equator 200 degrees wide, say) follows the parallels the same way when
+`fromFITSHeader` takes that route.
 
 Note `MeshSize` applies **per component**, so an n-leaf union at `npoints=200`
 yields roughly n × 200 boundary points, and setting it on a parent propagates

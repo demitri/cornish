@@ -1175,11 +1175,18 @@ def test_T9_crescent_polygonizes_through_its_acute_tips(npoints):
 	assert polygon.pointInRegion([14, 10]) is False      # outside both
 
 
-def test_T9_huge_sky_box_polygon_is_loud():
-	''' A sky box far wider than a hemisphere has chord edges that cannot follow its sides: ValueError '''
+def test_T9_huge_sky_box_polygon():
+	'''
+	A sky box far wider than a hemisphere has a polygon once its parallels have
+	vertices; with a tolerance too coarse for that it raises, never returning another region.
+	'''
 	box = ASTBox.fromCorners(frame=ASTICRSFrame(), corners=[[0, -80], [200, 80]])
+	polygon = box.toPolygon()
+	for point in ([100, 0], [199, 79], [1, -79], [280, 0], [100, 81], [201, 0]):
+		assert polygon.containsPoint(point) == box.containsPoint(point)
+	assert polygon.area.to_value(u.deg**2) == pytest.approx(box.area.to_value(u.deg**2), rel=1e-6)
 	with pytest.raises(ValueError, match="reproduces this region"):
-		box.toPolygon()
+		box.toPolygon(maxerr=60*u.deg)
 
 
 @pytest.mark.parametrize("first,second,expected_lon", [
@@ -1385,11 +1392,12 @@ def test_T9_box_polygon_orientation_uses_interior_point():
 	assert coarse.astObject.pointinregion([0, 0]) and not coarse.astObject.pointinregion([0.5, 0.5])
 
 
-def test_T9_thin_sky_box_polygon_is_loud_not_the_complement():
-	''' A thin sky box's chord edges cannot follow its constant-latitude sides: raise, never return a wrong polygon '''
+def test_T9_thin_sky_box_polygon_is_the_box_not_the_complement():
+	''' A thin sky box's polygon holds the box and not what lies beside it '''
 	box = ASTBox.fromCorners(frame=ASTICRSFrame(), corners=[[8, 10], [12, 10.01]])
-	with pytest.raises(ValueError, match="reproduces this region"):
-		box.toPolygon()
+	polygon = box.toPolygon()
+	assert polygon.containsPoint([10, 10.005]) and not polygon.containsPoint([10, 10.02])
+	assert not polygon.containsPoint([10, 9.99]) and not polygon.containsPoint([190, -10])
 	for npoints in (100, 150, 200):   # a tiny circle's polygon must not trip the check on AST's isolated-True flicker
 		ASTCircle(center=[10, 10], radius=0.001).toPolygon(npoints=npoints)
 

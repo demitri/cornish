@@ -214,23 +214,33 @@ class ASTBox(ASTRegion):
 		out = ast_mapping.tran(pts, True)
 		return bridge.from_frame_units(out, current) # norm owns any wrapping
 
-	def toPolygon(self, npoints=200, maxerr:astropy.units.Quantity=1.0*u.arcsec) -> ASTPolygon:
+	def toPolygon(self, npoints=200, maxerr:astropy.units.Quantity=0.1*u.arcsec) -> ASTPolygon:
 		'''
-		Returns a four-vertex ASTPolygon that describes this box in the same frame.
+		Returns an ASTPolygon that describes this box in the same frame.
 
-		A NEGATED box polygonizes to the complement — the same four vertices,
-		wound the other way. The guard that used to stand here looked like it
-		did that and did not: it tested ``containsPoint(centre)`` on the freshly
-		built, never-negated box-shaped polygon against the box's own structural
-		centre, which is trivially always True, so its ``negate()`` branch never
-		fired and ``(~box).toPolygon()`` silently returned the un-negated box's
-		polygon (§4.6). The orientation is now decided against an interior point
-		of THIS region, taken from its negation-aware mesh.
+		The sides of a polygon on the sky are great circles, while two sides of a
+		sky box are lines of constant latitude (in the frame the box was defined
+		in). Vertices are added along those two sides until the polygon is within
+		``maxerr`` of them. No vertices are added to the other two sides, which
+		are great circles, nor where the corners are enough (a side on the
+		equator, or a side short enough). The box itself is not changed.
 
-		The parameters 'npoints' and 'maxerr' are ignored.
+		A box in a frame that is not on the sky, or mapped to the sky from such a
+		frame, gives the polygon of its four corners.
+
+		A NEGATED box polygonizes to the complement: the same vertices, wound
+		the other way.
+
+		:param npoints: ignored
+		:param maxerr: the largest distance allowed between a constant latitude
+			side and the polygon (an angle; sky boxes only)
+		:raises ValueError: the box covers every longitude, or no polygon
+			through these vertices reproduces it
 		'''
-		# Note: other region methods use the boundary mesh points technique to get a polygon.
-		# A box is a simple enough shape to get a precise polygon from the provided points.
+		if bridge.is_sky(self.astObject):
+			frame_set, frame, points = self._definingPoints()
+			if bridge.is_sky(frame):
+				return self._orientedPolygon(self._outline(frame_set, frame, points, maxerr))
 
 		centre_point, corner_point = bridge.from_frame_units(self.astObject.getregionpoints(), self.astObject)
 		d_x, d_y = centre_point - corner_point
@@ -244,33 +254,79 @@ class ASTBox(ASTRegion):
 
 		return self._orientedPolygon(polygon_points)
 
-	def _definingSkyPoints(self) -> np.ndarray:
+	def _outline(self, frame_set, frame, points, maxerr) -> np.ndarray:
 		'''
-		The centre and a corner as ((lon, lat), (lon, lat)) in radians, in the
-		sky frame the box was defined in: the only one where its sides follow the
-		axes. A box mapped to another system (e.g. ICRS to galactic) keeps them.
+		The vertices of :meth:`toPolygon` for a sky box, in degrees in the frame
+		of this region; the arguments are those of :meth:`_definingPoints`.
+		'''
+		if not isinstance(maxerr, u.Quantity):
+			raise TypeError(f"'maxerr' must be an angular astropy Quantity (got '{type(maxerr).__name__}').")
+		if not (maxerr.isscalar and maxerr.unit.physical_type == "angle"):
+			raise ValueError(f"'maxerr' must be a scalar angular Quantity (got {maxerr!r}).")
+		if not (np.isfinite(maxerr.value) and maxerr.value > 0):
+			raise ValueError(f"'maxerr' must be positive and finite (got {maxerr!r}).")
+		tolerance = bridge.to_frame_distance(maxerr, self.astObject)
 
-		:raises NotImplementedError: the box was not defined on a sky frame
+		(centre_lon, centre_lat), (corner_lon, corner_lat) = points
+		# AST takes the shorter way in longitude from the centre to the corner
+		half_width = abs((corner_lon - centre_lon + math.pi) % (2*math.pi) - math.pi)
+		half_height = abs(corner_lat - centre_lat)
+		if half_width > math.pi - 1e-10:
+			raise ValueError("toPolygon: a box covering every longitude has two separate edges, "
+			                 "which one polygon cannot follow.")
+		west, width = centre_lon - half_width, 2 * half_width
+
+		def side(latitude:float) -> list:
+			''' The vertices of the side at ``latitude``, west to east, as (lon, lat). '''
+			distance = abs(latitude)
+			if math.pi/2 - distance < 1e-10:
+				return [(west, latitude)] # the side is the pole itself
+			# A great circle arc between two points of a parallel, dlon apart, is
+			# furthest from it half way, at atan(tan(lat) / cos(dlon/2)).
+			step = math.pi
+			if distance + tolerance < math.pi/2:
+				step = 2 * math.acos(math.tan(distance) / math.tan(distance + tolerance))
+			if step == 0:
+				raise ValueError(f"'maxerr' {maxerr} is too small to compute with.")
+			# and no arc may reach half way round, where its great circle is undefined
+			count = max(math.ceil(width / step), int(width // math.pi) + 1)
+			return [(west + width * i / count, latitude) for i in range(count + 1)]
+
+		north = side(min(centre_lat + half_height, math.pi/2))
+		south = side(max(centre_lat - half_height, -math.pi/2))
+		outline = np.array(north + south[::-1]).T
+		if int(frame.get("LatAxis")) == 1:
+			outline = outline[::-1]
+		if frame_set is not None:
+			outline = frame_set.tran(outline, True)
+		return bridge.from_frame_units(outline, self.astObject)
+
+	def _definingPoints(self) -> tuple:
+		'''
+		The box as it was defined, the only place where its sides follow the axes:
+		``(frame_set, frame, points)``, with ``frame`` the defining frame,
+		``frame_set`` the mapping from it to the frame of this region (None for a
+		box never mapped), and ``points`` the centre and a corner, one per row,
+		longitude first on a sky frame.
 		'''
 		try:
 			frame_set_dump = bridge.dump_value(self.astObject, "FrmSet")
 		except KeyError:
 			# never mapped: the current frame is the defining one
+			frame_set = None
 			frame = self.astObject.getregionframe()
 			points = self.astObject.getregionpoints().T
 		else:
 			# pyast has no astGetRegionFrameSet, and getregionpoints() answers in
 			# the current frame, so both are read from the dump
 			from ..channel.channel_io import ListSource # avoid circular import
-			frame = Ast.Channel(ListSource(frame_set_dump), None).read().getframe(Ast.BASE)
+			frame_set = Ast.Channel(ListSource(frame_set_dump), None).read()
+			frame = frame_set.getframe(Ast.BASE)
 			values = re.findall(r"X(\d+) = (\S+)", bridge.dump_value(self.astObject, "Points"))
 			points = np.array([float(value) for _, value in sorted(values, key=lambda v: int(v[0]))]).reshape(2, 2)
-		if not bridge.is_sky(frame):
-			raise NotImplementedError("The area of a box mapped to the sky from a frame that is not "
-			                          "a sky frame has not been written.")
-		if int(frame.get("LatAxis")) == 1:
+		if bridge.is_sky(frame) and int(frame.get("LatAxis")) == 1:
 			points = points[:, ::-1]
-		return points
+		return frame_set, frame, points
 
 	@property
 	def area(self) -> u.Quantity:
@@ -285,7 +341,11 @@ class ASTBox(ASTRegion):
 		frame = self.frame() # create variable here as frame() creates a copy
 
 		if frame.isSkyFrame:
-			(centre_lon, centre_lat), (corner_lon, corner_lat) = self._definingSkyPoints()
+			_, defining_frame, points = self._definingPoints()
+			if not bridge.is_sky(defining_frame):
+				raise NotImplementedError("The area of a box mapped to the sky from a frame that is not "
+				                          "a sky frame has not been written.")
+			(centre_lon, centre_lat), (corner_lon, corner_lat) = points
 			# AST takes the shorter way in longitude from the centre to the corner
 			half_width = abs((corner_lon - centre_lon + math.pi) % (2*math.pi) - math.pi)
 			half_height = abs(corner_lat - centre_lat)

@@ -149,3 +149,98 @@ def test_box_area(box, latitude_first):
 		assert each.area.to_value(u.sr) == pytest.approx(expected, rel=rel)
 		each.negate()
 		assert each.area.to_value(u.sr) == pytest.approx(4*np.pi - expected, rel=1e-9 if rel == 1e-9 else 1e-6)
+
+def _unit(lon, lat):
+	lon, lat = np.radians(lon), np.radians(lat)
+	return np.array([np.cos(lat)*np.cos(lon), np.cos(lat)*np.sin(lon), np.sin(lat)]).T
+
+def _sides(vertices):
+	''' Points along the great circle sides of a polygon, one row of points per side, as (lon, lat). '''
+	a = _unit(*vertices.T)
+	t = np.linspace(0, 1, 201)[:, None, None]
+	p = (1 - t) * a + t * np.roll(a, -1, axis=0)
+	p /= np.linalg.norm(p, axis=2, keepdims=True)
+	lon = np.degrees(np.arctan2(p[..., 1], p[..., 0])) % 360
+	return np.stack([lon, np.degrees(np.arcsin(p[..., 2]))], axis=-1).transpose(1, 0, 2)
+
+# corners (lon, lat), the width in longitude of what lies between them, and the
+# number of vertices at 0.1 arcsec where it is not the computed one. A side of
+# latitude b and width w needs the fewest n for which atan(tan b / cos(w/2n)) - b
+# is within 0.1 arcsec (n = 1 on the equator); the polygon has one more vertex
+# than arcs on each side.
+box_outlines = {
+	"high": ((10, 60), (20, 70), 10, None),
+	"on_equator": ((10, 0), (20, 30), 10, None),
+	"tiny": ((10, 20), (10.001, 20.001), 0.001, 4),
+	"wide_thin": ((0, 40), (170, 40.01), 170, None),
+	# AST takes the box from longitude 10 to 350 through 180, not through 0
+	"southern_over_half_way": ((10, -80), (350, -75), 340, None),
+}
+
+def _arcs(width, latitude):
+	b, n = np.radians(abs(latitude)), 1
+	while np.arctan2(np.tan(b), np.cos(np.radians(width) / (2*n))) - b > np.radians(0.1/3600):
+		n += 1
+	return n
+
+@pytest.mark.parametrize("latitude_first", [False, True])
+@pytest.mark.parametrize("name", box_outlines)
+def test_box_outline_follows_the_parallels(name, latitude_first):
+	'''
+	A box's polygon stays within 0.1 arcsec of the box, with vertices added
+	only along the parallels and only as many as that takes.
+	'''
+	(lon1, lat1), (lon2, lat2), width, count = box_outlines[name]
+	south, north = sorted([lat1, lat2])
+	if count is None:
+		count = _arcs(width, south) + _arcs(width, north) + 2
+	corners = [(lon1, lat1), (lon2, lat2)]
+	box = ASTBox.fromCorners(_sky_frame(latitude_first), corners=[c[::-1] if latitude_first else c for c in corners])
+	polygon = box.toPolygon()
+	assert box.points.shape == (2, 2) # the box gets no points
+
+	vertices = polygon.points[:, ::-1] if latitude_first else polygon.points
+	assert len(vertices) == count
+	meridians = 0
+	for side in _sides(vertices):
+		if np.ptp(np.cos(np.radians(side[:, 0] - side[0, 0]))) < 1e-12: # a meridian side
+			meridians += 1
+			assert side[:, 1].min() == pytest.approx(south) and side[:, 1].max() == pytest.approx(north)
+		else:
+			parallel = north if abs(side[0, 1] - north) < abs(side[0, 1] - south) else south
+			assert np.abs(side[:, 1] - parallel).max() * 3600 <= 0.1 + 1e-6
+	assert meridians == 2
+
+def test_box_outline_tolerance():
+	''' Four corners are 5.7 arcmin from this box; the tolerance asked for is what sets the vertices. '''
+	box = ASTBox.fromCorners(ASTICRSFrame(), corners=[(10, 60), (20, 70)])
+	corners = np.array([(10, 60), (10, 70), (20, 70), (20, 60)], dtype=float)
+	assert (_sides(corners)[3, :, 1].min(), _sides(corners)[1, :, 1].max()) != (60, 70)
+	assert (_sides(corners)[1, :, 1].max() - 70) * 60 == pytest.approx(4.2, abs=0.2)
+	assert len(box.toPolygon(maxerr=10*u.arcmin).points) == 4
+	assert len(box.toPolygon(maxerr=1*u.arcsec).points) < len(box.toPolygon().points)
+	for bad, error in ((0.1, TypeError), (0*u.arcsec, ValueError), (1*u.m, ValueError)):
+		with pytest.raises(error):
+			box.toPolygon(maxerr=bad)
+
+def test_box_outline_to_the_pole_across_ra0_and_mapped():
+	'''
+	A side on the pole is one vertex, a box across RA=0 stays across it, and a box
+	mapped to another system keeps its shape.
+	'''
+	across = ASTBox.fromCentreAndCorner(ASTICRSFrame(), centre=(0, -55), corner=(5, -50)).toPolygon()
+	assert len(across.points) == _arcs(10, 60) + _arcs(10, 50) + 2
+	assert across.containsPoint((0, -55)) and not across.containsPoint((180, 55))
+
+	polar = ASTBox.fromCorners(ASTICRSFrame(), corners=[(0, 60), (90, 90)])
+	polygon = polar.toPolygon()
+	assert len(polygon.points) == _arcs(90, 60) + 2
+	assert polygon.area.to_value(u.sr) == pytest.approx(np.pi/2 * (1 - np.sin(np.pi/3)), rel=1e-5)
+
+	box = ASTBox.fromCorners(ASTICRSFrame(), corners=[(10, 60), (20, 70)])
+	galactic = Ast.SkyFrame("System=Galactic")
+	mapped = box.regionWithMapping(box.frame().astObject.convert(galactic), galactic)
+	outline = mapped.toPolygon()
+	assert len(outline.points) == _arcs(10, 60) + _arcs(10, 70) + 2
+	assert outline.area.to_value(u.sr) == pytest.approx(
+		np.radians(10) * (np.sin(np.radians(70)) - np.sin(np.radians(60))), rel=1e-5)
