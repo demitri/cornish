@@ -1,4 +1,5 @@
 
+import pickle
 import pytest
 import numpy as np
 
@@ -392,3 +393,24 @@ def test_footprint_area(latitude_first):
 	half = np.radians(0.00049) * 500
 	solid_angle = 4 * np.arcsin(half**2 / (1 + half**2))
 	assert ASTPolygon.fromFITSHeader(header).area.to_value(u.sr) == pytest.approx(solid_angle, rel=1e-6)
+
+
+@pytest.mark.parametrize("latitude_first", [False, True], ids=["ra-first", "dec-first"])
+@pytest.mark.parametrize("negate", [False, True], ids=["as-made", "negated"])
+@pytest.mark.parametrize("step", [1, -1], ids=["one-winding", "other-winding"])
+@pytest.mark.parametrize("south", [44.0, -1.0], ids=["north", "on-the-equator"])
+def test_pickled_polygon_keeps_isNegated(latitude_first, negate, step, south):
+	corners = np.array([[29.0, south], [31.0, south], [31.0, south + 2], [29.0, south + 2]])[::step]
+	if latitude_first:
+		corners = corners[:, ::-1]
+	polygon = ASTPolygon(frame=_sky_frame(latitude_first), points=corners)
+	if negate:
+		polygon.negate()
+	probes = [[30.0, south + 1], [35.0, south + 1], [210.0, -south - 1]]
+	if latitude_first:
+		probes = [p[::-1] for p in probes]
+
+	restored = pickle.loads(pickle.dumps(polygon))
+
+	assert restored.isNegated is polygon.isNegated
+	assert [restored.containsPoint(p) for p in probes] == [polygon.containsPoint(p) for p in probes]

@@ -768,7 +768,28 @@ def dump_value(
                    f"of this {ast_obj.Class}.")
 
 
-def reconstruct(cls: type, ast_string: str) -> "ASTObject":
+def _with_negated(polygon, negated: str, read):
+    """``polygon``, the same region, with this value of Negated.
+
+    AST reads a polygon back as the same region, but may reverse its vertices
+    and change Negated in doing so. One more round trip, of the polygon or of
+    its complement, gives the other form.
+
+    :raises ValueError: neither does
+    """
+    again = read(str(polygon))
+    if again.get("Negated") == negated:
+        return again
+    complement = polygon.copy()
+    complement.negate()
+    again = read(str(complement))
+    again.negate()
+    if again.get("Negated") == negated:
+        return again
+    raise ValueError("The polygon could not be read back with the same 'Negated' value.")
+
+
+def reconstruct(cls: type, ast_string: str, negated: str = None) -> "ASTObject":
     """Pickle helper (module-level so it is picklable by qualified name); see §6.
 
     Reads ast_string back into a pyast object via Ast.Channel +
@@ -785,8 +806,13 @@ def reconstruct(cls: type, ast_string: str) -> "ASTObject":
     """
     from .channel.channel_io import ListSource  # local import to avoid any import-order issues
 
+    def read(text):
+        return Ast.Channel(ListSource(text), None).read()
+
     try:
-        ast_object = Ast.Channel(ListSource(ast_string), None).read()
+        ast_object = read(ast_string)
+        if negated is not None and ast_object is not None and ast_object.get("Negated") != negated:
+            ast_object = _with_negated(ast_object, negated, read)
     except Ast.AstError as e:
         raise ValueError(f"The provided string could not be read back as an AST object.") from e
     if ast_object is None:

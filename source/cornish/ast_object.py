@@ -70,7 +70,10 @@ class ASTObject(metaclass=ABCMeta):
 		# for users, not for rehydration).
 		from . import _pyast_bridge
 		state = {k: v for k, v in self.__dict__.items() if k != "astObject"}
-		return (_pyast_bridge.reconstruct, (type(self), self.astString), state)
+		arguments = (type(self), self.astString)
+		if isinstance(self.astObject, Ast.Polygon):
+			arguments += (self.astObject.get("Negated"),) # reading the string back can change it
+		return (_pyast_bridge.reconstruct, arguments, state)
 
 	def copy(self):
 		'''
