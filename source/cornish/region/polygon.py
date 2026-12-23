@@ -682,25 +682,27 @@ class ASTPolygon(ASTRegion):
 
 		vertices = self.astObject.getregionpoints() # (2, n), frame units: radians
 		if int(self.astObject.get("LatAxis")) == 1:
-			# the geometry is worked longitude first: on a latitude-first frame
-			# AST's angle() returns pi/2 minus the angle instead of its negative
 			vertices = vertices[::-1]
 		if self.isNegated:
 			vertices = vertices[:, ::-1]
 
-		# a repeated vertex (e.g. a ring closed on its first point) has no angle
-		previous = np.roll(vertices, 1, axis=1)
-		separation = np.hypot((vertices[0] - previous[0] + math.pi) % (2*math.pi) - math.pi,
-		                      vertices[1] - previous[1])
-		vertices = np.ascontiguousarray(vertices[:, separation > 1e-12])
+		# The signed solid angles of a fan of triangles from one apex, a to b to c
+		# (Van Oosterom and Strackee 1983). AST's angle() is not used: it loses
+		# polygons of a few arcseconds.
+		lon, lat = vertices
+		points = np.array([np.cos(lat)*np.cos(lon), np.cos(lat)*np.sin(lon), np.sin(lat)]).T
+		# the fan is undefined if a vertex is opposite its apex
+		normal = np.cross(points[0], points[1] - points[0])
+		normal /= np.linalg.norm(normal)
+		apex = next(a for a in (*points, normal, -normal) if np.min(1 + points @ a) > 1e-9)
 
-		# Girard's theorem. AST's angle is signed, -pi to pi; with the vertices in
-		# this order the interior angle is its negative, taken in 0 to 2 pi.
-		sky = Ast.SkyFrame()
-		n = vertices.shape[1]
-		interior_angles = [(-sky.angle(vertices[:, i-1], vertices[:, i], vertices[:, (i+1) % n])) % (2*math.pi)
-		                   for i in range(n)]
-		return (sum(interior_angles) - (n-2) * math.pi) * u.sr
+		total = 0.0
+		for b, c in zip(points, np.roll(points, -1, axis=0)):
+			# the differences keep the triple product accurate for small triangles
+			total += 2 * math.atan2(np.dot(apex, np.cross(b - apex, c - apex)),
+			                        1 + apex @ b + b @ c + c @ apex)
+		# the inside is to the right of the sides, seen from outside the sphere
+		return (-total % (4 * math.pi)) * u.sr
 
 	def toPolygon(self, npoints=200, maxerr:astropy.units.Quantity=1.0*u.arcsec) -> ASTPolygon:
 		'''

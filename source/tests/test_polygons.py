@@ -65,14 +65,18 @@ def _sky_frame(latitude_first):
 def _enclosed_area(vertices):
 	'''
 	The area in sr enclosed by a great-circle polygon (vertices in degrees) that
-	is smaller than a hemisphere: the signed solid angles of a triangle fan
-	(Van Oosterom and Strackee 1983), independent of AST.
+	is smaller than a hemisphere, independent of the code under test: by the
+	turning of its sides (Gauss-Bonnet), or in the tangent plane if it is tiny.
 	'''
 	lon, lat = np.radians(vertices).T
+	if np.ptp(lon) < 1e-4 and np.ptp(lat) < 1e-4:
+		x, y = (lon - lon[0]) * np.cos(lat.mean()), lat - lat[0]
+		return abs(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2
 	v = np.array([np.cos(lat)*np.cos(lon), np.cos(lat)*np.sin(lon), np.sin(lat)]).T
-	a = v[0]
-	return abs(sum(2 * np.arctan2(np.dot(a, np.cross(b, c)), 1 + a@b + b@c + c@a)
-	               for b, c in zip(v[1:-1], v[2:])))
+	sides = np.cross(v, np.roll(v, -1, axis=0)) # the normal of each side's great circle
+	turning = sum(np.arctan2(corner @ np.cross(before, after), before @ after)
+	              for corner, before, after in zip(v, np.roll(sides, 1, axis=0), sides))
+	return 2*np.pi - abs(turning)
 
 # vertices (lon, lat), a point of the shape they outline
 sky_polygon_area_tests = {
@@ -83,6 +87,10 @@ sky_polygon_area_tests = {
 	"contains_pole": ([(0, 60), (90, 60), (180, 60), (270, 60)], (0, 89)),
 	"crosses_ra0": ([(350, -10), (10, -10), (10, 10), (350, 10)], (0, 0)),
 	"closed_ring": ([(0, 0), (10, 0), (10, 10), (0, 0)], (7, 3)),
+	# half an arcsecond across, away from the equator
+	"arcsec": ([(10, 45), (10.0002, 45), (10.0002, 45.00014), (10, 45.00014)], (10.0001, 45.00007)),
+	# each vertex has its opposite among the others
+	"antipodal_vertices": ([(0, 10), (90, 50), (180, -10), (270, -50)], (0, 89)),
 }
 
 @pytest.mark.parametrize("latitude_first", [False, True])
@@ -95,6 +103,7 @@ def test_polygon_area(shape, latitude_first):
 	vertices, interior = sky_polygon_area_tests[shape]
 	distinct = vertices[:-1] if vertices[0] == vertices[-1] else vertices
 	enclosed = _enclosed_area(distinct)
+	rel = 1e-3 if shape == "arcsec" else 1e-6
 	sides = []
 	for winding in (vertices, vertices[::-1]):
 		points = [v[::-1] for v in winding] if latitude_first else winding
@@ -102,9 +111,9 @@ def test_polygon_area(shape, latitude_first):
 		holds_shape = polygon.containsPoint(interior[::-1] if latitude_first else interior)
 		sides.append(holds_shape)
 		expected = enclosed if holds_shape else 4*np.pi - enclosed
-		assert polygon.area.to_value(u.sr) == pytest.approx(expected, rel=1e-6)
+		assert polygon.area.to_value(u.sr) == pytest.approx(expected, rel=rel, abs=0)
 		polygon.negate()
-		assert polygon.area.to_value(u.sr) == pytest.approx(4*np.pi - expected, rel=1e-6)
+		assert polygon.area.to_value(u.sr) == pytest.approx(4*np.pi - expected, rel=rel, abs=0)
 	assert sorted(sides) == [False, True]
 
 # two opposite corners (lon, lat); width in longitude of what lies between them

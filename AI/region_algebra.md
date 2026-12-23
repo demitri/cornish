@@ -185,9 +185,6 @@ polygon built directly from points on such a frame gets no such check.
   gives 14159 for 8594. At 200 degrees wide it raises.
 - Plain SIN and ZEA headers, and some rotated CAR ones, raise.
 
-`ASTPolygon.area` is wrong for ordinary image footprints in either axis order
-(a negative value, about -4 pi steradians for an RA-first header).
-
 ## Review state
 
 Silent-skip audit clean. Sonnet and Opus rounds closed dry. Codex reviewed
