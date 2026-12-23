@@ -1,0 +1,138 @@
+'''
+Reads a FITS header into a frame set, correcting what AST gets wrong for CAR.
+
+When the reference point of a CAR image is more than 180 degrees of longitude
+from the image, AST moves CRPIX by a whole turn. It changes the CRPIX of the
+pixel axis with the number of the longitude world axis, which is the wrong one
+for a latitude-first or rotated image.
+'''
+
+from __future__ import annotations
+
+import itertools
+import string
+
+import numpy as np
+import starlink.Ast as Ast
+
+_SAMPLES = 9          # along each pixel axis
+_TOLERANCE = 1e-9     # radians
+
+
+def _value(chan:Ast.FitsChan, keyword:str, default=None):
+	try:
+		return chan[keyword]
+	except KeyError:
+		return default
+
+
+def _celestial_axes(chan:Ast.FitsChan) -> dict:
+	''' {version: (longitude axis, latitude axis)}, 1-based, of the CAR sky axes in the header '''
+	found = {}
+	for version in ["", *string.ascii_uppercase]:
+		axes = {}
+		for axis in range(1, 10):
+			ctype = str(_value(chan, f"CTYPE{axis}{version}", "")).rstrip()
+			if ctype[4:8] != "-CAR":
+				continue
+			name = ctype[:4].rstrip("-")
+			if name == "RA" or name.endswith("LON"):
+				axes["lon"] = axis
+			elif name == "DEC" or name.endswith("LAT"):
+				axes["lat"] = axis
+		if len(axes) == 2:
+			found[version] = (axes["lon"], axes["lat"])
+	return found
+
+
+def _read(chan:Ast.FitsChan):
+	chan.clear("Card")
+	return chan.read()
+
+
+def _without_move(header:Ast.FitsChan, version:str, naxes:int) -> Ast.FrameSet:
+	'''
+	AST's reading with CRPIX left as written: AST moves it only when it is far
+	from the middle of the image, which it finds from NAXISj.
+	'''
+	chan = header.copy()
+	for axis in range(1, naxes + 1):
+		crpix = float(_value(chan, f"CRPIX{axis}{version}", 0.0))
+		chan[f"NAXIS{axis}"] = int(round(2 * crpix - 1))
+	return _read(chan)
+
+
+def _tran(frame_set:Ast.FrameSet, index:int, pixels:np.ndarray, axes) -> np.ndarray:
+	''' (longitude, latitude) in radians of ``pixels``, NaN where there is none '''
+	sky = np.asarray(frame_set.getmapping(Ast.BASE, index).tran(np.ascontiguousarray(pixels)), dtype=float)
+	sky = sky[[axes[0] - 1, axes[1] - 1]]
+	return np.where(np.isfinite(sky) & (sky != Ast.BAD), sky, np.nan)
+
+
+def _differ(a:np.ndarray, b:np.ndarray) -> bool:
+	''' True when a position is in both ``a`` and ``b`` and they are different places '''
+	half_lat = np.sin((a[1] - b[1]) / 2) ** 2
+	half_lon = np.cos(a[1]) * np.cos(b[1]) * np.sin((a[0] - b[0]) / 2) ** 2
+	separation = 2 * np.arcsin(np.sqrt(np.clip(half_lat + half_lon, 0, 1)))
+	return bool(np.any(separation > _TOLERANCE))
+
+
+def read_frame_set(chan:Ast.FitsChan):
+	'''
+	``chan.read()``, with CAR positions as the header gives them (whole turns of
+	longitude apart at most). The read removes the WCS cards from ``chan``.
+
+	:raises ValueError: AST's reading of a CAR header is wrong and cannot be corrected
+	'''
+	header = chan.copy()
+	frame_set = chan.read()
+	versions = _celestial_axes(header)
+	if not versions or not isinstance(frame_set, Ast.FrameSet):
+		return frame_set
+
+	linear = header.copy()
+	linear.set("CarLin=1") # longitude and latitude are CRVAL plus the intermediate coordinates
+	linear = _read(linear)
+
+	naxes = int(frame_set.getframe(Ast.BASE).get("Naxes"))
+	sizes = [int(_value(header, f"NAXIS{axis}", 1)) for axis in range(1, naxes + 1)]
+	pixels = np.array(list(itertools.product(*(np.linspace(0.5, n + 0.5, _SAMPLES) for n in sizes)))).T
+
+	replacement = None
+	for version, axes in versions.items():
+		frames = [i for i in range(1, frame_set.Nframe + 1)
+		          if frame_set.getframe(i).Ident.strip() == version and i != frame_set.Base]
+		if len(frames) != 1:
+			raise ValueError(f"Cannot check AST's reading of the CAR header (WCS version '{version or ' '}').")
+		index = frames[0]
+		unmoved = _without_move(header, version, naxes)
+
+		ast_sky = _tran(frame_set, index, pixels, axes)
+		direct = _tran(unmoved, index, pixels, axes)
+		if np.all(np.isfinite(direct)):
+			right = np.all(np.isfinite(ast_sky)) and not _differ(ast_sky, direct)
+		else:
+			# Part of the image is more than 180 degrees from the reference point,
+			# where only a whole turn gives a position. The intermediate longitude
+			# x is linear in the pixel position, so the pixel a whole number of
+			# turns away, which has the same position, can be found.
+			def intermediate(points):
+				crval = [float(_value(header, f"CRVAL{axis}{version}", 0.0)) for axis in axes]
+				return np.degrees(_tran(linear, index, points, axes)) - np.array(crval)[:, np.newaxis]
+
+			origin = pixels[:, :1]
+			matrix = intermediate(origin + np.eye(naxes)) - intermediate(origin)
+			turns = np.zeros((2, pixels.shape[1]))
+			turns[0] = 360 * np.round(intermediate(pixels)[0] / 360)
+			truth = _tran(unmoved, index, pixels - np.linalg.pinv(matrix) @ turns, axes)
+			right = (not _differ(ast_sky, truth)
+			         and np.isfinite(ast_sky[0]).sum() >= np.isfinite(direct[0]).sum())
+		if not right:
+			replacement = unmoved
+
+	if replacement is None:
+		return frame_set
+	if len(versions) > 1:
+		raise ValueError("AST reads one of the CAR coordinate systems of this header wrongly, and cannot "
+		                 "be corrected when there is more than one; remove the alternate WCS keywords.")
+	return replacement

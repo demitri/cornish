@@ -210,10 +210,14 @@ raises `ValueError`. There is no other way of building such a footprint.
   below) at any size, and more of them for a side under about an arcsecond.
 - Some ordinary headers raise `ValueError` because AST finds its polygon
   degenerate (a plain SIN field of 1 degree at Dec 45 is one).
-- AST's reading of the header is taken as the truth, and it is wrong for some
-  latitude-first CAR headers: `DEC--CAR, RA---CAR`, `CRVAL1=0`, `CRPIX2` thousands
-  of pixels off the image with a matrix that swaps the axes. The footprint then sits
-  at the wrong latitude.
+- AST's reading of the header is taken as the truth. For CAR it moves CRPIX on
+  the wrong pixel axis of a latitude-first or rotated image whose reference point
+  is far from it, so `channel/_car.py` checks every CAR reading (in
+  `ASTFITSChannel.frameSet`, so frame sets as well as footprints) against AST's
+  reading with CRPIX left as written, and uses that one when the two differ.
+  `CarLin` is used only to find pixels a whole turn apart: its sky-to-pixel
+  direction does not wrap longitude. A header with two CAR systems of which one is
+  read wrongly raises.
 
 ## Review state
 
