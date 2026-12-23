@@ -301,7 +301,16 @@ class ASTFrameSet(ASTFrame):
 		:param ra: right ascension value(s) in degrees or astropy.units.Quantity
 		:param dec: declination value(s) in degrees or astropy.units.Quantity
 		:param forward: True: base -> current; False: current -> base
+
+		On a sky frame ``ra`` is the longitude and ``dec`` the latitude, in and
+		out, whichever of the two axes the frame has first.
 		'''
+		source, destination = ((Ast.BASE, Ast.CURRENT) if forward else (Ast.CURRENT, Ast.BASE))
+
+		def latitude_first(index):
+			frame = self.astObject.getframe(index)
+			return bridge.is_sky(frame) and int(frame.get("LatAxis")) == 1
+
 		quantity_input = isinstance(ra, Quantity) or isinstance(dec, Quantity)
 
 		if quantity_input:
@@ -309,9 +318,10 @@ class ASTFrameSet(ASTFrame):
 			# degrees meaning, so mixed Quantity/bare pairs stay legal
 			ra = u.Quantity(ra, u.deg)
 			dec = u.Quantity(dec, u.deg)
-			pts = u.Quantity([ra, dec])
 		else:
-			pts = np.stack([np.asarray(ra, dtype=float), np.asarray(dec, dtype=float)])
+			ra, dec = np.asarray(ra, dtype=float), np.asarray(dec, dtype=float)
+		values = [dec, ra] if latitude_first(source) else [ra, dec]
+		pts = u.Quantity(values) if quantity_input else np.stack(values)
 
 		# scalars stack to rank-1 (2,), a single-point form where parallel_axes
 		# must stay None (§2.2); arrays stack to (2, n), parallel by declaration
@@ -322,8 +332,11 @@ class ASTFrameSet(ASTFrame):
 		else:
 			ra_out, dec_out = out[:, 0], out[:, 1]
 
+		if latitude_first(destination):
+			ra_out, dec_out = dec_out, ra_out
+
 		if quantity_input:
-			dst = self.astObject.getframe(Ast.CURRENT if forward else Ast.BASE)
+			dst = self.astObject.getframe(destination)
 			if bridge.is_sky(dst):
 				return ra_out * u.deg, dec_out * u.deg
 			# non-sky destination: bare native values — there is no honest unit

@@ -158,8 +158,7 @@ class ASTPolygon(ASTRegion):
 		  projection other than TAN).
 
 		On a latitude-first sky frame (a DEC, RA header) a field narrower than
-		about an arcminute may be refused (``ValueError``). ``bounds`` and
-		``boundingCircle()`` can be silently wrong there.
+		about an arcminute may be refused (``ValueError``).
 		'''
 		if header is None:
 			raise ValueError("A FITS header must be provided.")
@@ -420,8 +419,7 @@ class ASTPolygon(ASTRegion):
 
 		On a latitude-first sky frame the polygon's side is checked against points
 		of the hull, and a hull with a side under about an arcminute may be refused
-		(``ValueError``). ``bounds`` and ``boundingCircle()`` can be silently wrong
-		there.
+		(``ValueError``).
 		'''
 		if points is None:
 			raise ValueError("Coordinate points must be provided to create a polygon.")

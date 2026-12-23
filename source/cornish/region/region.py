@@ -25,6 +25,7 @@ from ..exc import NotA2DRegion, CoordinateSystemsCouldNotBeMapped
 from ..enums import MeshType, OverlapType, RegionOperation
 from .._validation import as_integer
 from .. import _pyast_bridge as bridge
+from ._axis_order import is_latitude_first, other_order
 from .._registry import region_from_ast
 
 #: Module-level default for region constructors' ``uncertainty`` parameter.
@@ -1143,6 +1144,11 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 			membership (a negated region, in every case observed)
 		'''
 
+		view = self._longitudeFirst()
+		if view is not None:
+			lower_bounds, upper_bounds = view.bounds
+			return (lower_bounds[::-1], upper_bounds[::-1])
+
 		lower_bounds, upper_bounds = self.astObject.getregionbounds()
 
 		# lower_bounds and upper_bounds are n-dimensional arrays
@@ -1172,9 +1178,29 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		from cornish import ASTBox # import here to avoid circular import
 		if not bridge.is_sky(self.astObject):
 			return ASTBox.fromCorners(frame=self.frame(), corners=self.bounds)
+		view = self._longitudeFirst()
+		if view is not None:
+			lower, upper = (bound[::-1] for bound in view._frameBounds())
+		else:
+			lower, upper = self._frameBounds()
+		return _sky_box_from_frame_bounds(self, lower, upper)
+
+	def _frameBounds(self) -> Tuple[np.ndarray, np.ndarray]:
+		''' the verified bounds in frame units (radians on a sky frame) '''
 		self.bounds # verifies, or raises
 		lower, upper = self.astObject.getregionbounds()
-		return _sky_box_from_frame_bounds(self, np.asarray(lower, dtype=float), np.asarray(upper, dtype=float))
+		return np.asarray(lower, dtype=float), np.asarray(upper, dtype=float)
+
+	def _longitudeFirst(self) -> Optional["ASTRegion"]:
+		'''
+		On a latitude-first sky frame, this region rebuilt longitude-first, for
+		what AST computes wrongly in the given order; otherwise None.
+
+		:raises ValueError: it cannot be rebuilt
+		'''
+		if not is_latitude_first(self.astObject):
+			return None
+		return region_from_ast(other_order(self.astObject))
 
 	def boundingCircle(self) -> ASTCircle:
 		'''
@@ -1188,6 +1214,11 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 			raise NotA2DRegion(f"A bounding circle can only be computed on a 2D region; this region has {self.naxes} axes.")
 
 		from .circle import ASTCircle
+		view = self._longitudeFirst()
+		if view is not None:
+			circle = view.boundingCircle()
+			return ASTCircle(frame=self, center=circle.center[::-1], radius=circle.radius)
+
 		centre, radius = self.astObject.getregiondisc() # returns frame units (radians on sky)
 
 		# Layer 1 — AST signals "no disc" with Ast.BAD (a large *finite* float),
@@ -1212,6 +1243,14 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		return ASTCircle(frame=self,
 		                 center=bridge.from_frame_units(centre, self.astObject),
 		                 radius=bridge.from_frame_distance(radius, self.astObject))
+
+	def _fromLongitudeFirst(self, polygon) -> "ASTPolygon":
+		''' a polygon made from :meth:`_longitudeFirst`, on this region's latitude-first frame '''
+		from .polygon import ASTPolygon # avoid circular import
+
+		turned = ASTPolygon(ast_object=other_order(polygon.astObject))
+		turned.wcs = self.wcs
+		return turned
 
 	def _orientedPolygon(self, points, probe=None) -> "ASTPolygon":
 		'''
