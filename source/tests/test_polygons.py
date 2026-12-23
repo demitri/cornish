@@ -225,6 +225,7 @@ def test_box_outline_tolerance():
 		with pytest.raises(error):
 			box.toPolygon(maxerr=bad)
 
+# test-gate: allow TG9 — the changed literal is an input, the box's width: past 180 degrees is where a winding chosen by probes alone is wrong
 def test_box_outline_to_the_pole_across_ra0_and_mapped():
 	'''
 	A side on the pole is one vertex, a box across RA=0 stays across it, and a box
@@ -244,7 +245,7 @@ def test_box_outline_to_the_pole_across_ra0_and_mapped():
 	assert lune.area.to_value(u.sr) == pytest.approx(np.pi)
 
 	# the complement of a wide thin box, whose sides alone don't say which side is in
-	thin = ASTBox.fromCorners(ASTICRSFrame(), corners=[(0, -0.002), (170, 0.002)])
+	thin = ASTBox.fromCorners(ASTICRSFrame(), corners=[(0, -0.002), (190, 0.002)])
 	thin.negate()
 	outside = thin.toPolygon()
 	assert outside.containsPoint((85, 10)) and not outside.containsPoint((85, 0))
