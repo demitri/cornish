@@ -108,7 +108,9 @@ def _agrees(region:Ast.Region, cells:Ast.Moc) -> bool:
 			mapped = (float(cells.MocArea) * u.arcmin**2).to_value(u.sr)
 			# only the cells the boundary passes through may be judged either way
 			if abs(mapped - area) > _length(region, mesh) * cell + 4 * cell**2:
-				return False
+				# a polygon whose sides cross has no area to compare with
+				if not (region.Class == "Polygon" and _sides_cross(region)):
+					return False
 
 	points = np.hstack(points)
 	in_region = inside(points)
@@ -136,6 +138,27 @@ def _boundary(region:Ast.Region) -> np.ndarray:
 		return fine.getregionmesh(True)
 	except Ast.AstError:
 		return None # an empty or unbounded region has no boundary to look along
+
+def _sides_cross(polygon:Ast.Region) -> bool:
+	''' Whether any two sides of a sky polygon cross. '''
+	vertices = polygon.getregionpoints()
+	if int(polygon.get("LatAxis")) == 1:
+		vertices = vertices[::-1]
+	start = _vectors(vertices)
+	end = np.roll(start, -1, axis=0)
+	normal = np.cross(start, end)
+	count = len(start)
+	for i in range(0, count, 100):
+		rows = slice(i, i + 100)
+		# great circle arcs AB and CD cross when these four have one sign
+		acb, bda = -normal[rows] @ start.T, normal[rows] @ end.T
+		cbd, dac = -(end[rows] @ normal.T), start[rows] @ normal.T
+		cross = (acb * bda > 0) & (acb * cbd > 0) & (acb * dac > 0)
+		# sides that share a vertex touch there and do not cross
+		apart = (np.arange(count) - np.arange(count)[rows, None]) % count
+		if np.any(cross & (apart > 1) & (apart < count - 1)):
+			return True
+	return False
 
 def _length(region:Ast.Region, mesh:np.ndarray) -> float:
 	'''

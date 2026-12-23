@@ -735,7 +735,12 @@ def test_moc_that_cannot_be_made_is_refused():
 		assert moc.toString() == before
 
 
-def test_moc_of_a_thin_region_is_not_refused():
-	''' A strip narrower than a cell, whose map may miss much of it. '''
-	strip = Ast.Box(Ast.SkyFrame("System=ICRS"), 1, np.deg2rad([31.0, -0.005]), np.deg2rad([89.0, 0.005]))
-	assert ASTMoc.fromRegion(ASTRegion.fromAstObject(strip), max_order=8).area.to_value(u.deg**2) < 30
+@pytest.mark.parametrize("make, order, largest", [
+	# a strip narrower than a cell, whose map may miss much of it
+	(lambda: Ast.Box(Ast.SkyFrame("System=ICRS"), 1, np.deg2rad([31.0, -0.005]), np.deg2rad([89.0, 0.005])), 8, 30),
+	# sides that cross: the polygon's signed area is near zero
+	(lambda: ASTRegion.fromSTCS("Polygon ICRS 10 0 40 30 40 0 10 30").astObject, 9, 500),
+], ids=["thin", "sides-cross"])
+def test_moc_of_an_unusual_region_is_not_refused(make, order, largest):
+	moc = ASTMoc.fromRegion(ASTRegion.fromAstObject(make()), max_order=order)
+	assert 0 < moc.area.to_value(u.deg**2) < largest

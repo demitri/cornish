@@ -5,6 +5,8 @@ import numpy as np
 import starlink.Ast as Ast
 from cornish import ASTPolygon, ASTBox, ASTICRSFrame
 import astropy.units as u
+from astropy.io import fits
+from cornish import ASTRegion
 
 # points generated from:
 #center = SkyCoord(ra="12d42m22s", dec="-32d18m58s")
@@ -237,6 +239,10 @@ def test_box_outline_to_the_pole_across_ra0_and_mapped():
 	assert len(polygon.points) == _arcs(90, 60) + 2
 	assert polygon.area.to_value(u.sr) == pytest.approx(np.pi/2 * (1 - np.sin(np.pi/3)), rel=1e-5)
 
+	lune = ASTBox.fromCorners(ASTICRSFrame(), corners=[(0, -90), (90, 90)]).toPolygon()
+	assert len(lune.points) == 4
+	assert lune.area.to_value(u.sr) == pytest.approx(np.pi)
+
 	box = ASTBox.fromCorners(ASTICRSFrame(), corners=[(10, 60), (20, 70)])
 	galactic = Ast.SkyFrame("System=Galactic")
 	mapped = box.regionWithMapping(box.frame().astObject.convert(galactic), galactic)
@@ -257,3 +263,11 @@ def test_box_outline_follows_a_mapping_that_bends_meridians():
 	shift = np.degrees(2 * np.radians(65)**2)
 	for lon, inside in ((9.99, False), (10.01, True), (19.99, True), (20.01, False)):
 		assert polygon.containsPoint((lon + shift, 65)) == inside
+
+def test_footprint_four_great_circles_cannot_follow_is_refused():
+	''' 200 degrees of RA about the equator, whose sides are parallels: raise, never a wrong polygon. '''
+	header = fits.Header([("NAXIS", 2), ("NAXIS1", 200), ("NAXIS2", 40), ("CTYPE1", "RA---CAR"), ("CTYPE2", "DEC--CAR"),
+	                      ("CRVAL1", 180.0), ("CRVAL2", 0.0), ("CRPIX1", 100.5), ("CRPIX2", 20.5),
+	                      ("CDELT1", -1.0), ("CDELT2", 1.0)])
+	with pytest.raises(ValueError, match="reproduces this region"):
+		ASTRegion.fromFITSHeader(header)

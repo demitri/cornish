@@ -771,7 +771,8 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		at a time (:meth:`ASTMoc.fromRegions`).
 
 		The map is checked against the region before it is returned, which adds
-		a few milliseconds: AST can return nearly the whole sky, or nothing, with
+		tens of milliseconds for a single shape and longer for a compound of
+		many (a few seconds for a hundred): AST can return nearly the whole sky, or nothing, with
 		no error. A map that fails is made again with the region's sides moved
 		1e-5 degrees (36 mas) inward, and such a map may lack 36 mas along a
 		side. Along a boundary a map is only good to half a cell anyway, so

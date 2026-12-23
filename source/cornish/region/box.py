@@ -244,6 +244,10 @@ class ASTBox(ASTRegion):
 			if bridge.is_sky(frame):
 				return self._orientedPolygon(self._outline(frame_set, frame, points, maxerr))
 
+		return self._cornerPolygon()
+
+	def _cornerPolygon(self) -> ASTPolygon:
+		''' The polygon of the four corners, in the frame of this region. '''
 		centre_point, corner_point = bridge.from_frame_units(self.astObject.getregionpoints(), self.astObject)
 		d_x, d_y = centre_point - corner_point
 
@@ -297,7 +301,14 @@ class ASTBox(ASTRegion):
 		north_latitude = min(centre_lat + half_height, math.pi/2)
 		south_latitude = max(centre_lat - half_height, -math.pi/2)
 		north, south = side(north_latitude), side(south_latitude)
-		outline = np.array(north + south[::-1]).T
+		north_pole = math.pi/2 - abs(north_latitude) < 1e-10
+		south_pole = math.pi/2 - abs(south_latitude) < 1e-10
+		if north_pole and south_pole:
+			# a lune: each meridian side needs a vertex between the poles
+			middle = (north_latitude + south_latitude) / 2
+			outline = np.array([north[0], (west + width, middle), south[-1], (west, middle)]).T
+		else:
+			outline = np.array(north + south[::-1]).T
 		defined_latitude_first = int(frame.get("LatAxis")) == 1
 
 		def mapped(vertices:np.ndarray) -> np.ndarray:
@@ -310,9 +321,9 @@ class ASTBox(ASTRegion):
 			outline = self._followMapping(outline, mapped, tolerance, maxerr)
 		# a side on a pole is one vertex
 		repeated = []
-		if math.pi/2 - abs(north_latitude) < 1e-10:
+		if north_pole and not south_pole:
 			repeated.append(1)
-		if math.pi/2 - abs(south_latitude) < 1e-10:
+		if south_pole and not north_pole:
 			repeated.append(outline.shape[1] - 1)
 		if repeated:
 			outline = np.delete(outline, repeated, axis=1)

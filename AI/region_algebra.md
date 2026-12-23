@@ -135,10 +135,9 @@ and a circle's AST latitude bound can fall a few arcseconds short of its edge.
 `ASTBox.toPolygon` adds vertices along a sky box's constant-latitude sides, in
 the frame the box was defined in, until the polygon is within `maxerr` (0.1
 arcsec) of them; meridian sides and a side on the equator get none, and the box
-itself gets no points. A box covering every longitude, or pole to pole, raises
-`ValueError`. A footprint whose pixel box AST maps to a sky box (a CAR image on
-the equator 200 degrees wide, say) follows the parallels the same way when
-`fromFITSHeader` takes that route.
+itself gets no points (a pole to pole box, which has no such side, gets one on
+each meridian side). A box covering every longitude raises `ValueError`. `fromFITSHeader` does not use it: a footprint whose pixel
+box AST maps to a sky box gets the four corners alone.
 
 Note `MeshSize` applies **per component**, so an n-leaf union at `npoints=200`
 yields roughly n × 200 boundary points, and setting it on a parent propagates
