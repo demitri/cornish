@@ -278,3 +278,25 @@ def test_footprint_four_great_circles_cannot_follow_is_refused():
 	                      ("CDELT1", -1.0), ("CDELT2", 1.0)])
 	with pytest.raises(ValueError, match="reproduces this region"):
 		ASTRegion.fromFITSHeader(header)
+
+def car_image(nx, ny, scale=1.0, crval1=180.0, crpix1=None, crpix2=None):
+	return fits.Header([("NAXIS", 2), ("NAXIS1", nx), ("NAXIS2", ny), ("CTYPE1", "RA---CAR"), ("CTYPE2", "DEC--CAR"),
+	                    ("CRVAL1", crval1), ("CRVAL2", 0.0), ("CRPIX1", (nx + 1)/2 if crpix1 is None else crpix1),
+	                    ("CRPIX2", (ny + 1)/2 if crpix2 is None else crpix2), ("CDELT1", -scale), ("CDELT2", 1.0)])
+
+
+@pytest.mark.parametrize("header, why", [
+	# AST 9.6.0 ends the process on the first two
+	(car_image(1, 1, scale=360.0, crval1=0.001, crpix1=1.0), "not on the sky|cover the same sky"),
+	(car_image(360, 40), "not on the sky|cover the same sky"),
+	# latitude 65 to 105
+	(car_image(20, 40, crval1=30.0, crpix2=-64.5), "not on the sky"),
+	# latitude 35 to 45: the great circle through two corners passes the centre,
+	# and the polygon AST makes of the corners holds most of the sky
+	(car_image(70, 10, crpix2=-34.5), "of the image would be outside it"),
+	# 150 x 60 degrees on the equator: the sides bulge past the image
+	(car_image(150, 60), "off the image, would be inside it"),
+], ids=["one-pixel-360", "all-round", "past-the-pole", "70x10-at-40", "150x60"])
+def test_footprint_that_cannot_be_right_is_refused(header, why):
+	with pytest.raises(ValueError, match=why):
+		ASTRegion.fromFITSHeader(header)

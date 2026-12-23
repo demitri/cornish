@@ -675,6 +675,8 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		:param fits_header: a FITS header (astropy, fitsio, an array of cards, a dict, or a string)
 		:param maxerr: maximum deviation of the polygon from the true field outline
 		:param maxvert: maximum number of vertices in the returned polygon
+		:raises ValueError: no region can be made that matches the image (see
+		  :meth:`ASTPolygon.fromFITSHeader`)
 		'''
 		if fits_header is None:
 			raise ValueError("This method requires a 'fits_header' to be set.")

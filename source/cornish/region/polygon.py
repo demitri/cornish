@@ -16,6 +16,7 @@ import numpy as np
 
 from .box import ASTBox
 from .region import ASTRegion
+from ._footprint_check import check_footprint, check_image_on_sky
 from ..mapping import ASTFrame, ASTSkyFrame, ASTFrameSet
 from .. import _pyast_bridge as bridge
 from .._validation import as_integer
@@ -144,20 +145,21 @@ class ASTPolygon(ASTRegion):
 
 		The returned polygon carries the pixel<->world frame set in ``.wcs``.
 
+		The polygon is checked against the header's WCS: it holds the image, and
+		nothing else, to within 1% of each image side (on sampled positions).
+
 		:param header: a FITS header (astropy, fitsio, an array of cards, a dict, or a string)
 		:param maxerr: (fallback path) maximum deviation of the polygon from the true field outline
 		:param maxvert: (fallback path) maximum number of vertices in the returned polygon
 
-		On a latitude-first sky frame (a DEC, RA header) the polygon's side is
-		checked against points of the image, and a field narrower than about an
-		arcminute may be refused (``ValueError``). ``bounds`` and
+		:raises ValueError: no such polygon can be made: the image goes all the
+		  way round the sky, runs past a pole or off its projection, or has
+		  edges too far from great circles (typically a wide field of a
+		  projection other than TAN).
+
+		On a latitude-first sky frame (a DEC, RA header) a field narrower than
+		about an arcminute may be refused (``ValueError``). ``bounds`` and
 		``boundingCircle()`` can be silently wrong there.
-		On a longitude-first header, a field with a side of about an arcsecond or
-		less can come out silently wrong. In either axis order, a field tens of
-		degrees wide can come out silently wrong: too much sky, and away from
-		the equator not all of the image either, or most of the sky. A CAR image
-		360 degrees wide, or some headers running past a pole, crash the process
-		inside AST.
 		'''
 		if header is None:
 			raise ValueError("A FITS header must be provided.")
@@ -196,9 +198,15 @@ class ASTPolygon(ASTRegion):
 		if not (np.isfinite(maxerr.value) and maxerr.value > 0):
 			raise ValueError(f"'maxerr' must be positive and finite (got {maxerr!r}).")
 
+		# before any AST region: AST can crash the process on an image that
+		# runs off the sky or over itself
+		check_image_on_sky(wcsFrameSet.astObject, dims)
+
 		sky_frame = wcsFrameSet.astObject.getframe(Ast.CURRENT)
 		if sky_frame.isaskyframe() and int(sky_frame.get("LatAxis")) == 1:
-			return ASTPolygon._fromLatitudeFirstWCS(wcsFrameSet, dims, maxerr, maxvert, _force_fallback)
+			footprint = ASTPolygon._fromLatitudeFirstWCS(wcsFrameSet, dims, maxerr, maxvert, _force_fallback)
+			check_footprint(wcsFrameSet.astObject, dims, footprint.astObject)
+			return footprint
 
 		# Create a Box describing the extent of the image in pixel coordinates.
 		#
@@ -237,8 +245,8 @@ class ASTPolygon(ASTRegion):
 			if isinstance(mapped, Ast.Polygon):
 				fast_path_region = ASTPolygon(ast_object=mapped)
 			elif isinstance(mapped, Ast.Box):
-				# four corners, not toPolygon(): a footprint keeps to 'maxvert'. The
-				# great circle sides of a wide field are not checked against it
+				# four corners, not toPolygon(): a footprint keeps to 'maxvert'
+				# (check_footprint refuses a field whose sides they cannot follow)
 				fast_path_region = ASTBox(ast_object=mapped)._cornerPolygon()
 			# a Circle (or anything else) cannot represent the field as an exact
 			# polygon; fall through to the mesh path with its controlled maxerr
@@ -247,7 +255,7 @@ class ASTPolygon(ASTRegion):
 			# Validate (SPEC-04 §3.1): probe boundary-mesh points of the pixel
 			# box, mapped to the sky, for membership. Any failure — including
 			# unmappable (Ast.BAD) boundary pixels — falls back to the mesh
-			# recipe, which is always correct, just slower.
+			# recipe. check_footprint() judges whichever polygon results.
 			K = 32
 			old_mesh_size = pixelbox.astObject.get("MeshSize")
 			pixelbox.astObject.set(f"MeshSize={K}")
@@ -263,6 +271,7 @@ class ASTPolygon(ASTRegion):
 			# pixel settles the side
 			if values_ok and fast_path_region.astObject.pointinregion(center) \
 					and all(mapped.pointinregion(probe_sky[:, i]) for i in range(probe_sky.shape[1])):
+				check_footprint(wcsFrameSet.astObject, dims, fast_path_region.astObject)
 				fast_path_region.wcs = wcsFrameSet # SPEC-04 §2
 				return fast_path_region
 
@@ -324,6 +333,7 @@ class ASTPolygon(ASTRegion):
 			# by reversing the order of the points.
 			sky_frame_polygon = ASTPolygon(frame=wcsFrameSet, points=np.flip(downsizedpoly.points, axis=0))
 
+		check_footprint(wcsFrameSet.astObject, dims, sky_frame_polygon.astObject)
 		sky_frame_polygon.wcs = wcsFrameSet # SPEC-04 §2
 
 		# Return a polygon with the same vertices but defined in a SkyFrame

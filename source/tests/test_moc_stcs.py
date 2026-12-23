@@ -694,9 +694,10 @@ def meridian_box(east=90.0):
 
 
 def car_header():
-	''' An image of longitude 30 to 90, latitude 14 to 54. '''
-	return fits.Header([("NAXIS", 2), ("NAXIS1", 60), ("NAXIS2", 40), ("CTYPE1", "RA---CAR"), ("CTYPE2", "DEC--CAR"),
-	                    ("CRVAL1", 60.0), ("CRVAL2", 0.0), ("CRPIX1", 30.5), ("CRPIX2", -13.5),
+	''' An image of longitude 74 to 90, latitude 14 to 54. '''
+	# test-gate: allow TG9 — an input image, not an expected value: narrow enough that great circle sides follow it
+	return fits.Header([("NAXIS", 2), ("NAXIS1", 16), ("NAXIS2", 40), ("CTYPE1", "RA---CAR"), ("CTYPE2", "DEC--CAR"),
+	                    ("CRVAL1", 82.0), ("CRVAL2", 0.0), ("CRPIX1", 8.5), ("CRPIX2", -13.5),
 	                    ("CDELT1", -1.0), ("CDELT2", 1.0)])
 
 

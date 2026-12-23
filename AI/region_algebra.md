@@ -193,17 +193,27 @@ polygon built directly from points on such a frame gets no such check.
 
 ## Image footprints (`fromFITSHeader`), either axis order
 
-- A longitude-first field with a side of about an arcsecond or less can be
-  silently wrong (the side check above runs on latitude-first frames only).
-- A wide field is silently wrong: AST's four-corner polygon passes the boundary
-  check while its great-circle sides bulge outwards. CAR, 1 degree per pixel, on
-  the equator, covers too much sky: 100 x 40 degrees gives 5110 deg2 for 3919,
-  150 x 60 gives 14159 for 8594; at 200 degrees wide it raises. Away from the
-  equator it also misses part of the image (13% at 40 x 10 degrees, Dec 40), and
-  a long narrow one can return most of the sky (70 x 10, Dec 40).
-- Some headers whose image runs past a pole (CAR, CEA, SFL, AIT, MOL) and an image
-  spanning 360 degrees of CAR crash the process inside AST's `mapregion`.
-- Plain SIN and ZEA headers, and some rotated CAR ones, raise.
+A footprint is right or it raises. `region/_footprint_check.py` judges it against
+the header's WCS (`tran`, both ways), which uses none of AST's Region code:
+
+- before any AST region is made, every sampled pixel must be on the sky and no two
+  parts of the image the same place; otherwise AST 9.6.0 can end the process in
+  `mapregion` (`box.c`, `Simplify`, an unchecked NULL);
+- the finished polygon must hold the image and nothing else to within 1% of each
+  image side.
+
+So an image that goes round the sky, runs past a pole or off its projection, or has
+edges far from great circles (a wide field of most projections other than TAN)
+raises `ValueError`. There is no other way of building such a footprint.
+
+- A side under about an arcsecond is near AST's precision: membership there has
+  isolated wrong answers.
+- Some ordinary headers raise `ValueError` because AST finds its polygon
+  degenerate (a plain SIN field of 1 degree at Dec 45 is one).
+- AST's reading of the header is taken as the truth, and it is wrong for some
+  latitude-first CAR headers: `DEC--CAR, RA---CAR`, `CRVAL1=0`, `CRPIX2` thousands
+  of pixels off the image with a matrix that swaps the axes. The footprint then sits
+  at the wrong latitude.
 
 ## Review state
 
