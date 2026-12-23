@@ -1,5 +1,6 @@
 
 import pickle
+import tracemalloc
 import pytest
 import numpy as np
 
@@ -414,3 +415,28 @@ def test_pickled_polygon_keeps_isNegated(latitude_first, negate, step, south):
 
 	assert restored.isNegated is polygon.isNegated
 	assert [restored.containsPoint(p) for p in probes] == [polygon.containsPoint(p) for p in probes]
+
+
+def test_car_move_that_loses_the_reference_pixel_is_undone():
+	''' 10 degree pixels: AST's move leaves positions only where the header as written has none '''
+	header = _car(CRPIX1=95.0, CD1_2=-10.0, CD2_1=10.0)
+	position = ASTFrameSet.fromFITSHeader(header).convertPoints([95.0, 50.5])
+	assert SkyCoord(*position, unit="deg").separation(SkyCoord(40.0, 0.0, unit="deg")).arcsec < 1e-3
+
+
+def test_car_header_with_many_axes_is_read_in_little_memory():
+	header = CAR_HEADERS["dec-first"].copy()
+	header["NAXIS"] = 8
+	for axis in range(3, 9):
+		header.update({f"NAXIS{axis}": 4, f"CTYPE{axis}": f"AXIS{axis}", f"CRVAL{axis}": 1.0, f"CRPIX{axis}": 1.0,
+		               f"CD{axis}_{axis}": 1.0})
+	tracemalloc.start()
+	try:
+		frames = ASTFrameSet.fromFITSHeader(header)
+		_, peak = tracemalloc.get_traced_memory()
+	finally:
+		tracemalloc.stop()
+	assert peak < 50e6
+	expected = _sky_positions(CAR_HEADERS["dec-first"], [(50.5, 50.5)])[0]
+	position = np.degrees(frames.convertPoints([50.5, 50.5] + [1.0] * 6)) # not a sky frame: radians
+	assert SkyCoord(position[1], position[0], unit="deg").separation(SkyCoord(*expected, unit="deg")).arcsec < 1e-3

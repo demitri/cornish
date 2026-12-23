@@ -15,7 +15,8 @@ import string
 import numpy as np
 import starlink.Ast as Ast
 
-_SAMPLES = 9          # along each pixel axis
+_SAMPLES = 9          # along each pixel axis, of an image with up to three
+_POINTS = 9**3        # about the most sample pixels, for more axes than that
 _TOLERANCE = 1e-9     # radians
 
 
@@ -77,6 +78,23 @@ def _differ(a:np.ndarray, b:np.ndarray) -> bool:
 	return bool(np.any(separation > _TOLERANCE))
 
 
+def _sample_pixels(header:Ast.FitsChan, linear:Ast.FrameSet, index:int, axes) -> np.ndarray:
+	'''
+	A grid of pixels, (naxes, n), over the pixel axes that move longitude or
+	latitude in frame ``index``; the other axes stay at the first pixel.
+	'''
+	naxes = int(linear.getframe(Ast.BASE).get("Naxes"))
+	origin = np.ones((naxes, 1))
+	steps = _tran(linear, index, origin + np.eye(naxes), axes) - _tran(linear, index, origin, axes)
+	moving = np.flatnonzero(np.any(steps != 0, axis=0))
+	count = max(2, min(_SAMPLES, int(_POINTS ** (1 / max(len(moving), 1)) + 1e-9)))
+	lines = [np.linspace(0.5, int(_value(header, f"NAXIS{axis + 1}", 1)) + 0.5, count) for axis in moving]
+	grid = np.array(list(itertools.product(*lines))).T
+	pixels = np.ones((naxes, grid.shape[1]))
+	pixels[moving] = grid
+	return pixels
+
+
 def read_frame_set(chan:Ast.FitsChan):
 	'''
 	``chan.read()``, with CAR positions as the header gives them (whole turns of
@@ -95,9 +113,6 @@ def read_frame_set(chan:Ast.FitsChan):
 	linear = _read(linear)
 
 	naxes = int(frame_set.getframe(Ast.BASE).get("Naxes"))
-	sizes = [int(_value(header, f"NAXIS{axis}", 1)) for axis in range(1, naxes + 1)]
-	pixels = np.array(list(itertools.product(*(np.linspace(0.5, n + 0.5, _SAMPLES) for n in sizes)))).T
-
 	replacement = None
 	for version, axes in versions.items():
 		frames = [i for i in range(1, frame_set.Nframe + 1)
@@ -106,6 +121,7 @@ def read_frame_set(chan:Ast.FitsChan):
 			raise ValueError(f"Cannot check AST's reading of the CAR header (WCS version '{version or ' '}').")
 		index = frames[0]
 		unmoved = _without_move(header, version, naxes)
+		pixels = _sample_pixels(header, linear, index, axes)
 
 		ast_sky = _tran(frame_set, index, pixels, axes)
 		direct = _tran(unmoved, index, pixels, axes)
@@ -125,8 +141,8 @@ def read_frame_set(chan:Ast.FitsChan):
 			turns = np.zeros((2, pixels.shape[1]))
 			turns[0] = 360 * np.round(intermediate(pixels)[0] / 360)
 			truth = _tran(unmoved, index, pixels - np.linalg.pinv(matrix) @ turns, axes)
-			right = (not _differ(ast_sky, truth)
-			         and np.isfinite(ast_sky[0]).sum() >= np.isfinite(direct[0]).sum())
+			# AST must also have every position the header gives as written
+			right = not _differ(ast_sky, truth) and not np.any(np.isfinite(direct[0]) & ~np.isfinite(ast_sky[0]))
 		if not right:
 			replacement = unmoved
 
