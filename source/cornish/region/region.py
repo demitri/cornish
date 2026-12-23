@@ -859,6 +859,66 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 				f"string would be misread by conformant consumers: '{stcs}'")
 		return stcs
 
+	def toDS9(self) -> str:
+		'''
+		The DS9 region file text of this region, in ``icrs``.
+
+		Written: circles, boxes (as polygons), polygons, unions of these, and
+		differences (``a - b``: the pieces of ``b`` on "-" lines). A side that is
+		not a great circle, such as the constant declination side of a box, gets
+		vertices until the polygon is within 0.1 arcsec of it; the region is not
+		changed. Regions in FK4, FK5, galactic and the other fixed sky systems
+		are converted to ICRS. There is no DS9 reader here.
+
+		Before it is returned the text is compared with this region on both
+		sides of every boundary.
+
+		:raises cornish.exc.SerializationNotPossible: the region cannot be said
+			in this format: an intersection or symmetric difference, a negated
+			region on its own, another region class, a region not on the sky or
+			in a system tied to an observer, or a shape half the sky across
+		'''
+		from ._ds9 import to_ds9 # avoid circular import
+		return to_ds9(self.astObject)
+
+	def toAstString(self) -> str:
+		'''
+		This region as AST's own text, the format for keeping a region (in a
+		database column, say): :meth:`fromAstString` reads it back as the same
+		region, with its frame, negation and uncertainty. The Python-side
+		``.wcs`` is not part of it (pickle keeps it).
+		'''
+		return self.astString
+
+	@classmethod
+	def fromAstString(cls, text:str) -> ASTRegion:
+		'''
+		The region written by :meth:`toAstString` (or any AST native text of a
+		region). Called on a subclass, the region must be of that class.
+
+		:param text: the AST text of one region
+		:raises TypeError: not a string, or not the class this subclass wraps
+		:raises ValueError: the text is not exactly one AST region
+		:raises cornish.exc.UnsupportedASTClass: no cornish wrapper is registered
+			for the region's AST class
+		'''
+		from ..channel.channel_io import ListSource # avoid circular import
+
+		if not isinstance(text, str):
+			raise TypeError(f"ASTRegion.fromAstString expects a string (got '{type(text).__name__}').")
+		channel = Ast.Channel(ListSource(text), None)
+		try:
+			ast_object = channel.read()
+			# anything after the first object would otherwise be dropped unseen
+			extra = channel.read()
+		except Ast.AstError as e:
+			raise ValueError("The text could not be read as an AST region.") from e
+		if extra is not None:
+			raise ValueError("The text holds more than one AST object; give one region.")
+		if not isinstance(ast_object, Ast.Region):
+			raise ValueError(f"The text is not an AST region (read: {type(ast_object).__name__}).")
+		return cls.fromAstObject(ast_object)
+
 	@property
 	def points(self) -> np.ndarray:
 		'''

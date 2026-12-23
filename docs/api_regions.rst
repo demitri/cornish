@@ -5,6 +5,26 @@ Region APIs
 
 Classes that describe regions are documented here.
 
+Keeping and exchanging regions
+------------------------------
+
+============  =====================================  ==========================================
+Format        Methods                                Use
+============  =====================================  ==========================================
+AST text      ``toAstString()``, ``fromAstString()`` keeping a region (a database column); the
+                                                     whole region, its frame and uncertainty.
+                                                     Pickle uses the same text.
+STC-S         ``toSTCS()``, ``fromSTCS()``           exchange with VO services; no uncertainty
+DS9           ``toDS9()`` (write only)               showing a region in DS9
+MOC           ``toMoc()``                            coverage and indexing; to a cell size
+============  =====================================  ==========================================
+
+``toDS9()`` writes circles, boxes, polygons, their unions and their differences,
+in ``icrs``. A DS9 polygon side is read as a great circle, so the constant
+declination sides of a box are written with as many vertices as keep them within
+0.1 arcsec; the region itself stays a box. What the format cannot say raises
+:class:`~cornish.exc.SerializationNotPossible`.
+
 ASTRegion
 ---------
 
