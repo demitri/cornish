@@ -201,7 +201,7 @@ polygon built directly from points on such a frame gets no such check.
   150 x 60 gives 14159 for 8594; at 200 degrees wide it raises. Away from the
   equator it also misses part of the image (13% at 40 x 10 degrees, Dec 40), and
   a long narrow one can return most of the sky (70 x 10, Dec 40).
-- Some headers whose image runs past a pole (CEA, SFL, AIT, MOL) and an image
+- Some headers whose image runs past a pole (CAR, CEA, SFL, AIT, MOL) and an image
   spanning 360 degrees of CAR crash the process inside AST's `mapregion`.
 - Plain SIN and ZEA headers, and some rotated CAR ones, raise.
 

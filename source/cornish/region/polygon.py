@@ -155,7 +155,9 @@ class ASTPolygon(ASTRegion):
 		On a longitude-first header, a field with a side of about an arcsecond or
 		less can come out silently wrong. In either axis order, a field tens of
 		degrees wide can come out silently wrong: too much sky, and away from
-		the equator not all of the image either, or most of the sky.
+		the equator not all of the image either, or most of the sky. A CAR image
+		360 degrees wide, or some headers running past a pole, crash the process
+		inside AST.
 		'''
 		if header is None:
 			raise ValueError("A FITS header must be provided.")
