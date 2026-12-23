@@ -44,21 +44,29 @@ def checked_cells(ast_region:Ast.Region, make:Callable[[Ast.Region], Ast.Moc]) -
 	if _agrees(region, cells):
 		return cells
 
+	failure = None
+	try:
+		cells = make(_moved_inward(region))
+	except Ast.AstError as e:
+		failure = e # AST cannot make the map of this copy; reported below
+	else:
+		if _agrees(region, cells):
+			return cells
+
+	raise IncorrectMOC(
+		f"No MOC was made of this {_describe(region)}: AST's astAddRegion returned a map that does "
+		f"not match the region, and no better one with its sides moved {_INWARD_DEGREES} degrees inward. "
+		"It is known to do this for a side on or near longitude 0, 90, 180 or 270, and for a "
+		"region covering all but a part smaller than a cell. (A 'min_order' coarser than the "
+		"default can also miss parts of a region.)") from failure
+
+def _moved_inward(region:Ast.Region) -> Ast.Region:
+	''' The part of ``region`` also inside two copies of it, moved east and west. '''
 	icrs = Ast.SkyFrame("System=ICRS")
 	in_icrs = region.mapregion(region.getregionframe().convert(icrs), icrs)
 	shift = bridge.to_frame_distance(_INWARD_DEGREES, icrs)
 	east, west = (in_icrs.mapregion(Ast.ShiftMap([d, 0.0]), icrs) for d in (shift, -shift))
-	inward = Ast.CmpRegion(in_icrs, Ast.CmpRegion(east, west, Ast.AND), Ast.AND)
-	cells = make(inward)
-	if _agrees(region, cells):
-		return cells
-
-	raise IncorrectMOC(
-		f"No MOC was made of this {_describe(region)}: AST's astAddRegion returned a map that does "
-		f"not match the region, also with its sides moved {_INWARD_DEGREES} degrees inward. It is "
-		"known to do this for a side on or near longitude 0, 90, 180 or 270, and for a "
-		"region covering all but a part smaller than a cell. (A 'min_order' coarser than the "
-		"default can also miss parts of a region.)")
+	return Ast.CmpRegion(in_icrs, Ast.CmpRegion(east, west, Ast.AND), Ast.AND)
 
 def _sky_part(ast_region:Ast.Region) -> Ast.Region:
 	''' The region on its two sky axes alone, which is what AST makes a MOC of. '''
@@ -99,7 +107,7 @@ def _agrees(region:Ast.Region, cells:Ast.Moc) -> bool:
 		if area is not None:
 			mapped = (float(cells.MocArea) * u.arcmin**2).to_value(u.sr)
 			# only the cells the boundary passes through may be judged either way
-			if abs(mapped - area) > _length(mesh) * cell + 4 * cell**2:
+			if abs(mapped - area) > _length(region, mesh) * cell + 4 * cell**2:
 				return False
 
 	points = np.hstack(points)
@@ -129,15 +137,23 @@ def _boundary(region:Ast.Region) -> np.ndarray:
 	except Ast.AstError:
 		return None # an empty or unbounded region has no boundary to look along
 
-def _length(mesh:np.ndarray) -> float:
-	''' The length in radians of a boundary, from the spacing of its mesh points (2, n). '''
+def _length(region:Ast.Region, mesh:np.ndarray) -> float:
+	'''
+	The length in radians of the boundary, erring high: from the spacing of the
+	mesh points (2, n), and no less than the circumference of the bounding circle,
+	since across a thin region the nearest mesh point is on the other side.
+	'''
 	vectors = _vectors(mesh)
 	nearest = []
 	for i in range(0, len(vectors), max(len(vectors) // _BESIDE, 1)): # a sample of the spacings
 		distance = np.linalg.norm(vectors - vectors[i], axis=1)
 		distance[i] = np.inf
 		nearest.append(distance.min())
-	return len(vectors) * float(np.median(nearest))
+	length = len(vectors) * float(np.median(nearest))
+	radius = region.getregiondisc()[1]
+	if radius == Ast.BAD:
+		return length
+	return max(length, 2 * math.pi * math.sin(min(radius, math.pi / 2)))
 
 def _near(points:np.ndarray, mesh:np.ndarray, radius:float) -> np.ndarray:
 	''' Which of ``points`` (2, n) are within ``radius`` radians of a point of ``mesh``. '''

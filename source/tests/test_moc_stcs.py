@@ -733,3 +733,9 @@ def test_moc_that_cannot_be_made_is_refused():
 			with pytest.raises(IncorrectMOC, match="astAddRegion"):
 				make()
 		assert moc.toString() == before
+
+
+def test_moc_of_a_thin_region_is_not_refused():
+	''' A strip narrower than a cell, whose map may miss much of it. '''
+	strip = Ast.Box(Ast.SkyFrame("System=ICRS"), 1, np.deg2rad([31.0, -0.005]), np.deg2rad([89.0, 0.005]))
+	assert ASTMoc.fromRegion(ASTRegion.fromAstObject(strip), max_order=8).area.to_value(u.deg**2) < 30
