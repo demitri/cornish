@@ -44,7 +44,8 @@ Circles can be defined as either a center point and a radius or else a center po
 .. code-block:: python
 
 	from cornish import ASTCircle, ASTICRSFrame, ASTSkyFrame
-	from cornish.constants import SYSTEM_GALACTIC, EQUINOX_J2010
+	from cornish.constants import EQUINOX_J2010
+	from cornish.enums import SkySystem
 	from astropy.coordinates import SkyCoord
 	import astropy.units as u
 
@@ -67,7 +68,7 @@ Circles can be defined as either a center point and a radius or else a center po
 
 	# define the circle in another frame
 	# ----------------------------------
-	gal_frame = ASTSkyFrame(system=SYSTEM_GALACTIC)
+	gal_frame = ASTSkyFrame(system=SkySystem.GALACTIC)
 	gal_frame.equinox = EQUINOX_J2010
 	ASTCircle(frame=gal_frame, center=center, radius=2.0*u.deg)
 
@@ -104,7 +105,7 @@ For code that requires a polygon region as an input the method :meth:`~cornish.A
 .. code-block:: python
 
 	polygon = circle.toPolygon()
-	finer_polygon = circle(toPolygon(npoints=200))
+	finer_polygon = circle.toPolygon(npoints=200)
 
 All regions have a :py:meth:`~cornish.ASTRegion.boundingCircle` property that returns an :class:`~cornish.ASTCircle` that bounds the region. In the case of :class:`~cornish.ASTCircle` objects, this method returns the original circle.
 

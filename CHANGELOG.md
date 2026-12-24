@@ -12,7 +12,7 @@ or later versions.
 
 ### Wrong in 1.1, right now
 
-Check results computed with 1.1.
+Check results computed with 1.1 (installed from its source).
 
 * **Intersections and symmetric differences were unions.** Every compound
   region was built with "or", whatever operation was asked for.
@@ -67,6 +67,8 @@ Check results computed with 1.1.
   and `maxvert`.
 * `ASTFrameSet.convert()` no longer takes `ra=` and `dec=`; it is deprecated in
   favour of `convertPoints`.
+* `cornish.plot.matplotlib.SkyPlot.addPoints` takes `points` first:
+  `(points, ra, dec)`, where it took `(ra, dec, points)`.
 * A 2 x 2 array of points is read as two (x, y) pairs; `parallel_axes=True`
   reads it as a column per point.
 * `componentRegions()` is deprecated in favour of `components`, and the
