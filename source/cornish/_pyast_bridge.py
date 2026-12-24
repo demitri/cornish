@@ -781,7 +781,8 @@ def _with_negated(polygon, negated: str, read):
     if again.get("Negated") == negated:
         return again
     complement = polygon.copy()
-    complement.ID = polygon.ID  # copy() clears it
+    if polygon.test("ID"):
+        complement.ID = polygon.ID  # copy() clears it
     complement.negate()
     again = read(str(complement))
     again.negate()
