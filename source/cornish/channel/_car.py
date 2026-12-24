@@ -15,8 +15,8 @@ import string
 import numpy as np
 import starlink.Ast as Ast
 
-_SAMPLES = 9          # along each pixel axis, of an image with up to three
-_POINTS = 9**3        # about the most sample pixels, for more axes than that
+_SAMPLES = 25         # along each pixel axis, of an image with up to two
+_POINTS = 25**2       # about the most sample pixels, for more axes than that
 _TOLERANCE = 1e-9     # radians
 
 
