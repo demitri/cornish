@@ -68,7 +68,7 @@ intersphinx_cache_limit = 5
 intersphinx_mapping = {
 	'astropy'    : ('https://docs.astropy.org/en/stable', None),
 	'numpy'      : ('https://numpy.org/doc/stable/', None),
-	'matplotlib' : ('http://matplotlib.sourceforge.net', None)
+	'matplotlib' : ('https://matplotlib.org/stable/', None)
 }
 
 graphviz_output_format = 'svg'
@@ -90,7 +90,6 @@ html_static_path = ['_static']
 
 html_theme_options = {
 	'logo_only': True,
-	'display_version': True,
 	'prev_next_buttons_location': 'bottom',
 	'style_external_links': True,
 	# Toc options

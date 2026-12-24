@@ -8,10 +8,10 @@ Classes that describe frames and frame mappings are documented here.
 ASTMapping
 ----------
 
-.. inheritance-diagram:: cornish.ASTMapping
+.. inheritance-diagram:: cornish.mapping.ASTMapping
    :parts: 1
 
-.. autoclass:: ASTMapping
+.. autoclass:: cornish.mapping.ASTMapping
 	:members:
 	:undoc-members:
 	:inherited-members:
