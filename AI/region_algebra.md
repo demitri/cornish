@@ -186,10 +186,20 @@ AST's polygons there are not to be trusted for their side: some give the
 outside for both windings, and `Negated` says nothing reliable. Footprints and
 hulls are therefore built longitude-first and the winding, negated if need be,
 chosen by testing points; one with a side under about an arcminute may be
-refused. A polygon that reports `Negated` returns the whole sky from `bounds`
-without an error and raises from `boundingCircle()` and `interiorPointMesh()`;
-one that does not can return a `boundingCircle()` about twice too large. A
-polygon built directly from points on such a frame gets no such check.
+refused.
+
+`getregiondisc` of a circle, box, polygon or compound is wrong there, a polygon
+that reports `Negated` has the whole sky as its bounds, and a compound may not
+mesh. So `bounds`, `boundingBox()`, `boundingCircle()` and the `toPolygon()` of
+a circle or compound rebuild the region longitude-first (`region/_axis_order.py`),
+compare the two, and raise `ValueError` if they differ (a shape mapped from
+other coordinates, or a box whose containment AST gets wrong). Results are in the
+region's own axis order. `interiorPointMesh()`, `boundaryPointMesh()`,
+`overlapType()` and `containsPoint()` are AST's own answers.
+
+A latitude-first `ASTBox` with the default uncertainty and a centre at or south of
+the equator can hold every latitude (AST's `astOffset2`, report in
+`local_development/upstream-reports/skyframe-offset2/`).
 
 ## Image footprints (`fromFITSHeader`), either axis order
 
@@ -210,10 +220,17 @@ raises `ValueError`. There is no other way of building such a footprint.
   below) at any size, and more of them for a side under about an arcsecond.
 - Some ordinary headers raise `ValueError` because AST finds its polygon
   degenerate (a plain SIN field of 1 degree at Dec 45 is one).
-- AST's reading of the header is taken as the truth, and it is wrong for some
-  latitude-first CAR headers: `DEC--CAR, RA---CAR`, `CRVAL1=0`, `CRPIX2` thousands
-  of pixels off the image with a matrix that swaps the axes. The footprint then sits
-  at the wrong latitude.
+- AST's reading of the header is taken as the truth. For CAR it moves CRPIX on
+  the wrong pixel axis of a latitude-first or rotated image whose reference point
+  is far from it, so `channel/_car.py` checks every CAR reading (in
+  `ASTFITSChannel.frameSet`, so frame sets as well as footprints) against AST's
+  reading with CRPIX left as written, and uses that one when AST's gives a wrong
+  position or covers less of the image (a frame set stored in the header in AST's
+  own form is not checked). Of an image that straddles half a turn from its
+  reference point, only the side AST or the header keeps has positions.
+  `CarLin` is used only to find pixels a whole turn apart: its sky-to-pixel
+  direction does not wrap longitude. A header with two CAR systems of which one is
+  read wrongly raises.
 
 ## Review state
 

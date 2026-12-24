@@ -301,6 +301,9 @@ class ASTCircle(ASTRegion):
 		:param maxerr: accepted and ignored — the vertices lie exactly on the
 			circle, so ``npoints`` alone governs fidelity
 		'''
+		view = self._longitudeFirst()
+		if view is not None:
+			return self._fromLongitudeFirst(view.toPolygon(npoints=npoints, maxerr=maxerr))
 		points = self.boundaryPointMesh(npoints=npoints)
 		return self._orientedPolygon(points)
 

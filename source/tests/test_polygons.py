@@ -1,4 +1,6 @@
 
+import pickle
+import tracemalloc
 import pytest
 import numpy as np
 
@@ -6,7 +8,9 @@ import starlink.Ast as Ast
 from cornish import ASTPolygon, ASTBox, ASTICRSFrame
 import astropy.units as u
 from astropy.io import fits
-from cornish import ASTRegion
+from cornish import ASTRegion, ASTFrameSet
+from astropy.coordinates import SkyCoord
+from astropy.wcs import WCS
 
 # points generated from:
 #center = SkyCoord(ra="12d42m22s", dec="-32d18m58s")
@@ -302,3 +306,199 @@ def car_image(nx, ny, scale=1.0, crval1=180.0, crpix1=None, crpix2=None):
 def test_footprint_that_cannot_be_right_is_refused(header, why):
 	with pytest.raises(ValueError, match=why):
 		ASTRegion.fromFITSHeader(header)
+
+
+def _car(longitude="RA--", latitude="DEC-", latitude_first=False, **cards):
+	''' a 100 x 100 CAR header with its reference point at CRVAL (40, 0) unless ``cards`` say otherwise '''
+	names = [f"{longitude}-CAR", f"{latitude}-CAR"]
+	if latitude_first:
+		names.reverse()
+	header = fits.Header([("NAXIS", 2), ("NAXIS1", 100), ("NAXIS2", 100), ("CTYPE1", names[0]), ("CTYPE2", names[1])])
+	header.update({"CRVAL1": 0.0 if latitude_first else 40.0, "CRVAL2": 40.0 if latitude_first else 0.0,
+	               "CRPIX1": 50.5, "CRPIX2": 50.5, **cards})
+	return header
+
+
+# The reference point of each is more than 180 degrees of longitude from the
+# image, or at least that far along the latitude pixel axis, where AST moves
+# the CRPIX of the wrong axis.
+CAR_HEADERS = {
+	"dec-first": _car(latitude_first=True, CRPIX2=-20000.0, CD1_2=0.001, CD2_1=-0.01),
+	"turned-90": _car(CRPIX1=-20000.0, CD1_2=-0.01, CD2_1=0.001),
+	"dec-first-crval--30": _car(latitude_first=True, CRVAL1=-30.0, CRPIX2=-10000.0, CD1_2=0.002, CD2_1=-0.02),
+	"turned-90-at-ra-0": _car(CRVAL1=0.0, CRPIX1=-20000.0, CD1_2=-0.01, CD2_1=0.001),
+	"turned-20": _car(CRPIX1=-18500.0, CDELT1=-0.01, CDELT2=0.01, CROTA2=20.0),
+	"galactic": _car("GLON", "GLAT", latitude_first=True, CRPIX2=-20000.0, CD1_2=0.001, CD2_1=-0.01),
+	"helioprojective": _car("HPLN", "HPLT", latitude_first=True, CRPIX2=-20000.0, CD1_2=0.001, CD2_1=-0.01),
+}
+
+
+def _sky_positions(header, pixels):
+	''' astropy's (longitude, latitude) of 1-based ``pixels``, (n, 2) '''
+	wcs = WCS(header)
+	world = wcs.all_pix2world(np.asarray(pixels, dtype=float), 1)
+	return world[:, [wcs.wcs.lng, wcs.wcs.lat]]
+
+
+def _as_frame(header, lonlat):
+	''' (longitude, latitude) in the axis order of the header '''
+	return lonlat[::-1] if header["CTYPE1"].startswith(("DEC", "GLAT", "HPLT")) else lonlat
+
+
+@pytest.mark.parametrize("name", CAR_HEADERS)
+def test_car_positions_and_footprint_follow_the_header(name):
+	header = CAR_HEADERS[name]
+	edges = [(x, y) for x in (0.5, 25.0, 50.5, 75.0, 100.5) for y in (0.5, 25.0, 50.5, 75.0, 100.5)]
+	truth = _sky_positions(header, edges)
+	frames = ASTFrameSet.fromFITSHeader(header)
+	for pixel, expected in zip(edges, truth):
+		got = frames.convertPoints(list(pixel))
+		separation = SkyCoord(*_as_frame(header, got), unit="deg").separation(SkyCoord(*expected, unit="deg"))
+		assert separation.arcsec < 1e-3, pixel
+		# and back to the same pixel, not one a turn away
+		np.testing.assert_allclose(frames.convertPoints(list(got), forward=False), pixel, atol=1e-6)
+
+	footprint = ASTPolygon.fromFITSHeader(header)
+	for x, y, inside in ((3, 3, True), (98, 3, True), (3, 98, True), (98, 98, True), (50, 98, True),
+	                     (-3, 50, False), (104, 50, False), (50, -3, False), (50, 104, False)):
+		position = _as_frame(header, _sky_positions(header, [(x, y)])[0])
+		assert footprint.containsPoint(position) is inside, (x, y)
+
+
+def test_car_pixels_beyond_half_a_turn_have_no_wrong_position():
+	''' a turned image straddling longitude -180 from its reference point: astropy gives some pixels no position '''
+	header = _car(CRPIX1=-900.0, CDELT1=-0.2, CDELT2=0.2, CROTA2=20.0)
+	pixels = [(x, y) for x in (0.5, 50.5, 100.5) for y in (0.5, 50.5, 100.5)]
+	truth = _sky_positions(header, pixels)
+	frames = ASTFrameSet.fromFITSHeader(header)
+	assert 0 < np.isfinite(truth[:, 0]).sum() < len(pixels)
+	for pixel, expected in zip(pixels, truth):
+		if np.all(np.isfinite(expected)):
+			got = frames.convertPoints(list(pixel))
+			assert SkyCoord(*got, unit="deg").separation(SkyCoord(*expected, unit="deg")).arcsec < 1e-3, pixel
+		else:
+			with pytest.raises(ValueError, match="Ast.BAD"):
+				frames.convertPoints(list(pixel))
+	with pytest.raises(ValueError, match="not on the sky"):
+		ASTPolygon.fromFITSHeader(header)
+
+
+@pytest.mark.parametrize("centre", [183.0, 184.9, 185.0])
+def test_car_move_that_covers_more_of_the_image_is_kept(centre):
+	''' a 10 degree image centred just past half a turn, or with an edge at it: AST's move keeps the larger part, at the right places '''
+	header = _plain_car(CDELT1=-0.1, CDELT2=0.1, CRVAL1=0.0, CRPIX1=50.5 + centre / 0.1)
+	position = ASTFrameSet.fromFITSHeader(header).convertPoints([50.5, 50.5])
+	assert SkyCoord(*position, unit="deg").separation(SkyCoord(centre, 0.0, unit="deg")).arcsec < 1e-3
+
+
+def test_car_header_with_a_stored_frame_set_is_read_from_that():
+	''' AST's own form of a frame set in the cards, next to the FITS-WCS cards of the same image '''
+	header = _plain_car()
+	stored = Ast.FitsChan(None, None, "Encoding=NATIVE")
+	fits_wcs = Ast.FitsChan()
+	for card in header.cards:
+		fits_wcs.putfits(card.image, False)
+	fits_wcs.clear("Card")
+	frame_set = fits_wcs.read()
+	# as Starlink tools do, with a second frame that has no name of its own
+	frame_set.addframe(Ast.BASE, Ast.UnitMap(2), Ast.Frame(2, "Domain=PIXEL"))
+	frame_set.Current = 2 # the sky
+	stored.write(frame_set)
+	stored.clear("Card")
+	combined = header.copy()
+	combined.extend(fits.Header.fromstring("".join(card.ljust(80) for card in stored)).cards)
+	frames = ASTFrameSet.fromFITSHeader(combined)
+	got = frames.convertPoints([10.0, 20.0])
+	assert SkyCoord(*got, unit="deg").separation(SkyCoord(*_sky_positions(header, [(10.0, 20.0)])[0], unit="deg")).arcsec < 1e-3
+
+
+@pytest.mark.parametrize("latitude_first", [False, True], ids=["ra-first", "dec-first"])
+def test_footprint_area(latitude_first):
+	''' a 0.49 degree TAN field: the solid angle of a rectangle on the tangent plane '''
+	ctype, crval = ["RA---TAN", "DEC--TAN"], [150.0, 2.0]
+	if latitude_first:
+		ctype, crval = ctype[::-1], crval[::-1]
+	header = fits.Header([("NAXIS", 2), ("NAXIS1", 1000), ("NAXIS2", 1000), ("CTYPE1", ctype[0]), ("CTYPE2", ctype[1]),
+	                      ("CRVAL1", crval[0]), ("CRVAL2", crval[1]), ("CRPIX1", 500.5), ("CRPIX2", 500.5),
+	                      ("CDELT1", -0.00049), ("CDELT2", 0.00049)])
+	half = np.radians(0.00049) * 500
+	solid_angle = 4 * np.arcsin(half**2 / (1 + half**2))
+	assert ASTPolygon.fromFITSHeader(header).area.to_value(u.sr) == pytest.approx(solid_angle, rel=1e-6)
+
+
+@pytest.mark.parametrize("latitude_first", [False, True], ids=["ra-first", "dec-first"])
+@pytest.mark.parametrize("negate", [False, True], ids=["as-made", "negated"])
+@pytest.mark.parametrize("step", [1, -1], ids=["one-winding", "other-winding"])
+@pytest.mark.parametrize("south", [44.0, -1.0], ids=["north", "on-the-equator"])
+def test_pickled_polygon_keeps_isNegated(latitude_first, negate, step, south):
+	corners = np.array([[29.0, south], [31.0, south], [31.0, south + 2], [29.0, south + 2]])[::step]
+	if latitude_first:
+		corners = corners[:, ::-1]
+	polygon = ASTPolygon(frame=_sky_frame(latitude_first), points=corners)
+	if step == 1:
+		polygon.astObject.ID = "footprint-42" # the other polygons have none
+	if negate:
+		polygon.negate()
+	probes = [[30.0, south + 1], [35.0, south + 1], [210.0, -south - 1]]
+	if latitude_first:
+		probes = [p[::-1] for p in probes]
+
+	restored = pickle.loads(pickle.dumps(polygon))
+
+	assert restored.isNegated is polygon.isNegated
+	assert restored.astObject.test("ID") == polygon.astObject.test("ID")
+	assert restored.astObject.ID == polygon.astObject.ID
+	assert [restored.containsPoint(p) for p in probes] == [polygon.containsPoint(p) for p in probes]
+
+
+@pytest.mark.parametrize("scale", [10.0, 30.0])
+def test_car_move_that_loses_the_reference_pixel_is_undone(scale):
+	''' large pixels: AST's move leaves positions only where the header as written has none '''
+	header = _car(CRPIX1=95.0, CD1_2=-scale, CD2_1=scale)
+	position = ASTFrameSet.fromFITSHeader(header).convertPoints([95.0, 50.5])
+	assert SkyCoord(*position, unit="deg").separation(SkyCoord(40.0, 0.0, unit="deg")).arcsec < 1e-3
+
+
+def _plain_car(latitude_first=False, **cards):
+	return _car(latitude_first=latitude_first, **{"CDELT1": -0.01, "CDELT2": 0.01, **cards})
+
+
+def _without(header, keyword):
+	del header[keyword]
+	return header
+
+
+@pytest.mark.parametrize("header", [
+	_without(_plain_car(), "CRVAL1"),
+	_without(_plain_car(latitude_first=True), "CRVAL1"),
+	_plain_car(CRPIX1=""),
+	_plain_car(CRVAL2=""),
+	_plain_car(CTYPE1A="RA---CAR", CTYPE2A="DEC--CAR"), # AST makes no frame of this
+	_plain_car(CTYPE1A="GLON-CAR", CTYPE2A="GLAT-CAR", CRVAL1A=3.0),
+], ids=["no-crval1", "dec-first-no-crval1", "blank-crpix1", "blank-crval2", "bare-alternate", "partial-alternate"])
+def test_car_header_with_cards_left_out_is_read(header):
+	primary = header.copy()
+	for keyword in list(primary):
+		if keyword.endswith("A") or primary[keyword] == "":
+			del primary[keyword]
+	expected = _sky_positions(primary, [(10.0, 20.0)])[0]
+	got = ASTFrameSet.fromFITSHeader(header).convertPoints([10.0, 20.0])
+	assert SkyCoord(*_as_frame(header, got), unit="deg").separation(SkyCoord(*expected, unit="deg")).arcsec < 1e-3
+
+
+def test_car_header_with_many_axes_is_read_in_little_memory():
+	header = CAR_HEADERS["dec-first"].copy()
+	header["NAXIS"] = 8
+	for axis in range(3, 9):
+		header.update({f"NAXIS{axis}": 4, f"CTYPE{axis}": f"AXIS{axis}", f"CRVAL{axis}": 1.0, f"CRPIX{axis}": 1.0,
+		               f"CD{axis}_{axis}": 1.0})
+	tracemalloc.start()
+	try:
+		frames = ASTFrameSet.fromFITSHeader(header)
+		_, peak = tracemalloc.get_traced_memory()
+	finally:
+		tracemalloc.stop()
+	assert peak < 50e6
+	expected = _sky_positions(CAR_HEADERS["dec-first"], [(50.5, 50.5)])[0]
+	position = np.degrees(frames.convertPoints([50.5, 50.5] + [1.0] * 6)) # not a sky frame: radians
+	assert SkyCoord(position[1], position[0], unit="deg").separation(SkyCoord(*expected, unit="deg")).arcsec < 1e-3

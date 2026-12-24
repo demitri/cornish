@@ -8,6 +8,7 @@ import starlink
 import starlink.Ast as Ast
 
 from .ast_channel import ASTChannel
+from ._car import read_frame_set
 from ..mapping.frame import ASTFrame, ASTFrameSet
 from ..region import ASTPolygon, ASTCircle
 from ..exc import FrameNotFoundException, IncompleteHeader
@@ -334,7 +335,7 @@ class ASTFITSChannel(ASTChannel):
 		if self._frameSet is None:
 			#logger.debug(self.astObject)
 			self.astObject.clear("card") # move pointer to start of fitschan to read from there
-			ast_frame_set = self.astObject.read() # deletes all WCS cards from the starlink.Ast.FitsChan object
+			ast_frame_set = read_frame_set(self.astObject) # deletes all WCS cards from the starlink.Ast.FitsChan object
 			#self._readHeader()					  # reread for future use
 			#raise Exception()
 			if ast_frame_set is None:

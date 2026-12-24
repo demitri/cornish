@@ -13,6 +13,7 @@ from .region import (ASTRegion, _unwrap_region, _require_compatible_frames,
                      _collect_wcs, _AST_COMBINE_FAILED_MSG, _degenerate_disc,
                      _disc_escape_points, _box_escape_points, _verify_encloses,
                      _sky_box_from_frame_bounds)
+from ._axis_order import is_latitude_first
 from .polygon import ASTPolygon
 from ..enums import RegionOperation
 from ..exc import CoordinateSystemsCouldNotBeMapped, RegionNotConnected
@@ -307,9 +308,8 @@ def _union_frame_bounds(region) -> Tuple[np.ndarray, np.ndarray]:
 		lat_upper = max(upper[1] for _, upper in members)
 		lon_lower, lon_upper = _wrapped_longitude_cover([(lower[0], upper[0]) for lower, upper in members])
 		return np.array([lon_lower, lat_lower]), np.array([lon_upper, lat_upper])
-	region.bounds # verifies, or raises
-	lower, upper = region.astObject.getregionbounds()
-	return np.asarray(lower, dtype=float), np.asarray(upper, dtype=float)
+	view = region._longitudeFirst()
+	return (view or region)._frameBounds()
 
 
 def _symmetric_difference_ast(first: Ast.Region, second: Ast.Region) -> Ast.CmpRegion:
@@ -491,24 +491,16 @@ class ASTCompoundRegion(ASTRegion):
 		:raises ValueError: the bounds do not enclose the region (a negated
 			region, or a member whose own bounds do not)
 		'''
-		if not self._isSkyUnion():
+		if not self._isSkyUnion() or is_latitude_first(self.astObject):
 			return super().bounds
 		lower, upper = self._unionCover()
 		return (bridge.from_frame_units(lower, self.astObject),
 		        bridge.from_frame_units(upper, self.astObject))
 
-	def boundingBox(self) -> ASTBox:
-		'''
-		An :class:`ASTBox` aligned with RA, Dec that bounds this region.
-
-		A sky union is boxed by its wrap-aware cover (centre and corner, which
-		describes a box across RA=0 correctly, as for any single region); a union
-		covering every longitude has no such box and raises :class:`ValueError`.
-		'''
-		if not self._isSkyUnion():
-			return super().boundingBox()
-		lower, upper = self._unionCover()
-		return _sky_box_from_frame_bounds(self, lower, upper)
+	def _frameBounds(self) -> Tuple[np.ndarray, np.ndarray]:
+		if self._isSkyUnion():
+			return self._unionCover()
+		return super()._frameBounds()
 
 	@property
 	def uncertainty(self):
@@ -660,6 +652,11 @@ class ASTCompoundRegion(ASTRegion):
 			abstract signature) — the vertices lie exactly on the AST boundary,
 			so ``npoints`` alone governs fidelity
 		'''
+		view = self._longitudeFirst()
+		if view is not None:
+			# the steps below take longitude first
+			return self._fromLongitudeFirst(view.toPolygon(npoints=npoints, maxerr=maxerr))
+
 		# --- step 0: emptiness, in three layers (§4.3) ---
 		centre, radius = self.astObject.getregiondisc()
 		if _degenerate_disc(centre, radius):
