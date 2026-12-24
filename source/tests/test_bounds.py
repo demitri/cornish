@@ -344,3 +344,41 @@ def test_random_nested_regions_are_held(seed):
 		circle = region.boundingCircle()
 		assert np.degrees(np.arccos(np.clip(points @ vec(*circle.center), -1, 1))).max() <= circle.radius.to_value(u.deg) + 1e-6
 		held += 1
+
+
+@pytest.mark.parametrize("centre", [(10, 0), (200, -35), (80, 89.9)])
+@pytest.mark.parametrize("arcsec", [0.01, 1, 60])
+def test_small_circles_that_cross(centre, arcsec):
+	''' a lens of two circles one radius apart: its corners are 0.866 of a radius off the line between them '''
+	radius = arcsec / 3600
+	frame = ASTICRSFrame()
+	second = (centre[0], centre[1] - radius)
+	lens = (ASTCircle(frame=frame, center=centre, radius=radius)
+	        & ASTCircle(frame=frame, center=second, radius=radius))
+	lower, upper = lens.bounds
+	assert (lower[1], upper[1]) == pytest.approx((centre[1] - radius, centre[1]), abs=radius * 1e-4)
+	half_width = math.sqrt(0.75) * radius / math.cos(math.radians(centre[1] - radius / 2))
+	# (flat geometry: within 1% this near the pole)
+	assert ((upper[0] - lower[0]) % 360) / 2 == pytest.approx(half_width, rel=1e-2)
+	assert lens.boundingCircle().radius.to_value(u.deg) == pytest.approx(math.sqrt(0.75) * radius, rel=1e-4)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize("arcsec", [0.001, 0.01, 1])
+def test_a_small_circle_on_a_pole(sign, arcsec):
+	radius = arcsec / 3600
+	circle = ASTCircle(frame=ASTICRSFrame(), center=(0, sign * 90), radius=radius)
+	lower, upper = circle.bounds
+	assert sorted([lower[1], upper[1]]) == pytest.approx(sorted([sign * 90, sign * (90 - radius)]), abs=radius * 1e-4)
+	assert (lower[0], upper[0]) == (0, 0)
+
+
+def test_a_small_polygon_intersection():
+	frame = ASTICRSFrame()
+	side = 1 / 3600
+	def square(lon, lat):
+		points = [(lon, lat), (lon, lat + side), (lon + side, lat + side), (lon + side, lat)]
+		polygon = ASTPolygon(frame=frame, points=points)
+		return polygon if polygon.area.value < 1 else ASTPolygon(frame=frame, points=points[::-1])
+	lower, upper = (square(50, 0) & square(50 + side / 2, side / 2)).bounds
+	assert [*lower, *upper] == pytest.approx([50 + side / 2, side / 2, 50 + side, side], abs=side * 1e-4)

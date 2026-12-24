@@ -30,9 +30,11 @@ from ..enums import RegionOperation
 
 _TWO_PI = 2 * math.pi
 
+_EXACT = 1e-13       # rad: the rounding of an angle between two positions
 _STEP = 1e-10        # rad: either side of an arc, to ask whether it is boundary
 _ON = 1e-9           # rad: a position this near an arc is on it
-_NEAR = 1e-7         # rad: how close to a pole the positions round it are
+_NEAR = 1e-7         # rad: how close to a pole the positions round it are, at most
+_THROUGH = 2e-9      # rad: an arc this near a pole passes through it
 _NOT_ROTATION = 1e-5 # rad: more than this is not a change of sky coordinates
                      # (FK4's E-terms, the largest such, are 2e-6)
 _MESH = 1e-5         # rad: AST's boundary mesh of a mapped region is this near the arcs
@@ -350,6 +352,11 @@ def _extent(arcs:_Arcs) -> tuple:
 	return middle, np.arctan2(np.linalg.norm(np.cross(middle, end), axis=1), np.sum(middle * end, axis=1))
 
 
+def _at_most_square(n:np.ndarray, h:np.ndarray, s:np.ndarray) -> tuple:
+	''' (axis, radius) of the circles, the radius at most 90 deg '''
+	return n * np.where(h < 0, -1.0, 1.0)[:, np.newaxis], np.arctan2(s, np.abs(h))
+
+
 def _near_pairs(first:_Arcs, second:_Arcs):
 	''' batches of (index into first, index into second) of the arcs that could meet '''
 	middle1, reach1 = _extent(first)
@@ -365,20 +372,29 @@ def _crossings(first:_Arcs, second:_Arcs) -> tuple:
 	''' (index into first, offset along it) where an arc of ``first`` meets an arc of ``second`` '''
 	found_index, found_t = [np.zeros(0, dtype=int)], [np.zeros(0)]
 	for i, j in _near_pairs(first, second):
-		n1, h1, n2, h2 = first.n[i], first.h[i], second.n[j], second.h[j]
+		# A circle is also the circle of the other radius about the opposite
+		# axis; with both radii at most 90 deg, two that cross make a triangle
+		# with their axes, whatever their sizes.
+		n1, r1 = _at_most_square(first.n[i], first.h[i], first.s[i])
+		n2, r2 = _at_most_square(second.n[j], second.h[j], second.s[j])
 		across = np.cross(n1, n2)
-		sine2 = np.sum(across * across, axis=1) # |n1 x n2|^2
-		cosine = np.sum(n1 * n2, axis=1)
-		usable = sine2 > 1e-20 # the same or parallel circles do not cross
-		safe = np.where(usable, sine2, 1)
-		a = (h1 - h2 * cosine) / safe
-		b = (h2 - h1 * cosine) / safe
-		base = a[:, np.newaxis] * n1 + b[:, np.newaxis] * n2
-		rest = (1 - np.sum(base * base, axis=1)) / safe
-		meet = np.nonzero(usable & (rest > -1e-12))[0]
-		half = np.sqrt(np.clip(rest, 0, None))
+		sine = np.linalg.norm(across, axis=1)
+		d = np.arctan2(sine, np.sum(n1 * n2, axis=1))
+		half = (r1 + r2 + d) / 2
+		spare = [half - d, half - r1, half - r2]
+		# the same or parallel circles do not cross
+		meet = np.nonzero((sine > 1e-12) & (np.minimum.reduce(spare) > -1e-12))[0]
+		# the angle at the first axis, by the half angle formula, which keeps its
+		# accuracy for circles of any size
+		sines = [np.clip(np.sin(x[meet]), 0, None) for x in spare]
+		angle = 2 * np.arctan2(np.sqrt(sines[0] * sines[1]),
+		                       np.sqrt(np.clip(np.sin(half[meet]), 0, None) * sines[2]))
+		n1, r1, across = n1[meet], r1[meet], across[meet] / sine[meet, np.newaxis]
+		towards = np.cross(across, n1)
 		for sign in (1.0, -1.0):
-			p = base[meet] + (sign * half[meet])[:, np.newaxis] * across[meet]
+			p = (np.cos(r1)[:, np.newaxis] * n1
+			     + np.sin(r1)[:, np.newaxis] * (np.cos(angle)[:, np.newaxis] * towards
+			                                    + (sign * np.sin(angle))[:, np.newaxis] * across))
 			one, two = first.take(i[meet]), second.take(j[meet])
 			on_first = one.offsets(np.arctan2(np.sum(p * one.e2, axis=1), np.sum(p * one.e1, axis=1)))
 			on_second = two.offsets(np.arctan2(np.sum(p * two.e2, axis=1), np.sum(p * two.e1, axis=1)))
@@ -451,8 +467,11 @@ def _boundary(node) -> _Arcs:
 	return _Arcs.joined(kept)
 
 
-def _distance_to_arcs(points:np.ndarray, arcs:_Arcs) -> np.ndarray:
-	''' the angle from each of ``points`` to the nearest position on ``arcs`` '''
+def _distance_to_arcs(points:np.ndarray, arcs:_Arcs, beyond:float=-1.0) -> np.ndarray:
+	'''
+	the angle from each of ``points`` to the nearest position on ``arcs``,
+	leaving out the arcs that pass within ``beyond`` of it
+	'''
 	nearest = np.full(len(points), math.pi)
 	ends = (arcs.at(arcs.start), arcs.at(arcs.start + arcs.length))
 	rows = max(1, _BLOCK // len(arcs))
@@ -464,11 +483,12 @@ def _distance_to_arcs(points:np.ndarray, arcs:_Arcs) -> np.ndarray:
 		inside = (offset >= 0) & (offset <= arcs.length)
 		# from the circle, |angle to the axis - the circle's radius|
 		radius = np.arctan2(arcs.s, arcs.h)
-		to_axis = np.arccos(np.clip(p @ arcs.n.T, -1, 1))
+		to_axis = np.arctan2(np.linalg.norm(np.cross(p[:, np.newaxis], arcs.n[np.newaxis]), axis=2), p @ arcs.n.T)
 		to_arc = np.where(inside, np.abs(to_axis - radius), math.pi)
 		for end in ends:
 			chord = np.linalg.norm(p[:, np.newaxis] - end[np.newaxis], axis=2)
 			to_arc = np.minimum(to_arc, 2 * np.arcsin(np.clip(chord / 2, 0, 1)))
+		to_arc[to_arc <= beyond] = math.pi
 		nearest[first:first + rows] = to_arc.min(axis=1)
 	return nearest
 
@@ -575,7 +595,7 @@ def lon_lat_bounds(region:Ast.Region) -> tuple:
 	for t, inward in ((t1, step), (t2, -step)):
 		points = pieces.at(t)
 		# at a pole the longitude is that of the arc as it arrives
-		polar = np.hypot(points[:, 0], points[:, 1]) < 1e-8
+		polar = np.hypot(points[:, 0], points[:, 1]) < _THROUGH
 		height = points[polar, 2]
 		points[polar] = pieces.at((t + inward)[polar], polar)
 		ends.append(_lon_lat(points)[0])
@@ -596,7 +616,10 @@ def lon_lat_bounds(region:Ast.Region) -> tuple:
 			bearings = np.array([0.0])
 		widths = np.diff(np.append(bearings, bearings[0] + _TWO_PI))
 		towards = bearings + widths / 2
-		near = np.stack([_NEAR * np.cos(towards), _NEAR * np.sin(towards), np.full(len(towards), sign)], axis=1)
+		# nearer than any arc that does not reach the pole
+		pole_point = np.array([[0.0, 0.0, sign]])
+		radius = min(_NEAR, float(_distance_to_arcs(pole_point, arcs, beyond=_THROUGH)[0]) / 2)
+		near = np.stack([radius * np.cos(towards), radius * np.sin(towards), np.full(len(towards), sign)], axis=1)
 		member = tree.contains(near) & (widths > _ON)
 		if np.any(member):
 			starts.append(bearings[member])
@@ -640,7 +663,7 @@ def _cap_of(points:np.ndarray) -> tuple:
 		centres += [normal, -normal]
 	centres = np.concatenate(centres)
 	length = np.linalg.norm(centres, axis=1)
-	centres = centres[length > 1e-14] / length[length > 1e-14, np.newaxis]
+	centres = centres[length > 1e-24] / length[length > 1e-24, np.newaxis]
 	across = np.linalg.norm(np.cross(centres[:, np.newaxis], points[np.newaxis]), axis=2)
 	radius = np.arctan2(across, centres @ points.T).max(axis=1)
 	best = int(np.argmin(radius))
@@ -674,15 +697,15 @@ def bounding_circle(region:Ast.Region, start:np.ndarray=None) -> tuple:
 		reach, point = _farthest(centre, arcs)
 		if reach < best_radius:
 			best_radius, best_centre = reach, centre
-		if reach <= radius + _ON:
+		if reach <= radius + _EXACT:
 			break
 		support.append(point)
 		if len(support) > 12: # keep those on the circle, and the new one
 			held = np.array(support)
 			angle = np.arctan2(np.linalg.norm(np.cross(held, centre), axis=1), held @ centre)
-			support = [p for p, near in zip(support[:-1], angle[:-1] > radius - 1e-7) if near] + [point]
+			support = [p for p, near in zip(support[:-1], angle[:-1] > radius * (1 - 1e-6) - _EXACT) if near] + [point]
 
-	radius = min(best_radius + slop + _ON, math.pi)
+	radius = min(best_radius + slop + _EXACT, math.pi)
 	# the arcs are in the circle; the positions outside it are all in or all out
 	if radius < math.pi - _ON and tree.contains(-best_centre[np.newaxis])[0]:
 		raise Unbounded("This region holds the positions outside any circle round its boundary.")
