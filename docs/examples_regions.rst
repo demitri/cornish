@@ -59,8 +59,8 @@ Circles can be defined as either a center point and a radius or else a center po
 	circle = ASTCircle(center=center, radius=2.0*u.deg)
 
 	# using float values, defaults to degrees
-	circle = ASTCircle(center=[12.7061, -31.6839], radius=2.0) # assumes degrees
-	circle = ASTCircle(center=[12.7061*u.deg, -31.6839*u.deg], radius=2.0*u.deg) # Quanitites also accepted
+	circle = ASTCircle(center=[12.7061, -32.3161], radius=2.0) # assumes degrees
+	circle = ASTCircle(center=[12.7061*u.deg, -32.3161*u.deg], radius=2.0*u.deg) # Quanitites also accepted
 
 	# defined as center + circumference point
 	# ---------------------------------------
@@ -82,7 +82,7 @@ Circles have :attr:`~ASTCircle.radius` and :attr:`~ASTCircle.centre` properties 
 	circle.radius # <Quantity 2. deg>
 
 	circle.centre # or "center" if you prefer...
-	# array([ 12.70611111, -32.31611111]), in degrees
+	# (12.7061, -32.3161), in degrees
 
 New circles can be created by a scale factor or increased by addition from an existing circle.
 
