@@ -1151,7 +1151,8 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 
 		:raises ValueError: the region is empty, or the outside of a shape
 			(negated), or its boundary cannot be worked out (a polygon or compound
-			mapped by more than a change of sky coordinates, or a compound that is
+			mapped by more than a change of sky coordinates, a compound that is not a
+			union and holds a polygon whose sides cross, or a compound that is
 			not a union and holds a MOC, an ellipse or another such region)
 		:raises cornish.exc.UnsupportedASTClass: a union with a member cornish
 			does not wrap, such as an ellipse

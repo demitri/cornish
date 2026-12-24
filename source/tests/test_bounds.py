@@ -382,3 +382,10 @@ def test_a_small_polygon_intersection():
 		return polygon if polygon.area.value < 1 else ASTPolygon(frame=frame, points=points[::-1])
 	lower, upper = (square(50, 0) & square(50 + side / 2, side / 2)).bounds
 	assert [*lower, *upper] == pytest.approx([50 + side / 2, side / 2, 50 + side, side], abs=side * 1e-4)
+
+
+def test_a_polygon_whose_sides_cross_raises_in_an_intersection():
+	frame = ASTICRSFrame()
+	bowtie = ASTPolygon(frame=frame, points=[(0, 0), (10, 10), (10, 0), (0, 10)])
+	with pytest.raises(ValueError, match="sides that cross"):
+		(bowtie & ASTCircle(frame=frame, center=(5, 5), radius=4)).bounds

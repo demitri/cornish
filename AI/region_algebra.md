@@ -125,7 +125,8 @@ bounds and disc, and so does a circle mapped by more than a change of sky
 coordinates. A polygon or compound so mapped (e.g. a compound built in pixel
 coordinates and mapped to the sky through a WCS) raises `ValueError`, as does a
 compound holding a MOC that is not a union; such a union is bounded by the cover
-of its members' bounds. A mapped region is checked against AST's boundary mesh
+of its members' bounds. A compound that is not a union and holds a polygon
+whose sides cross each other raises too. A mapped region is checked against AST's boundary mesh
 before its arcs are believed. A pole is asked about through the positions round
 it, not at it: it can lie on a side of a member that is not boundary of the
 whole. An empty region raises, and so does one that is the outside of a shape:

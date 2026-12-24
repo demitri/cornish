@@ -423,6 +423,12 @@ def _split(arcs:_Arcs, index:np.ndarray, offset:np.ndarray) -> _Arcs:
 	return arcs.take(owner, arcs.start[owner] + low, high - low)
 
 
+def _crosses_itself(sides:_Arcs) -> bool:
+	''' True when a side of a polygon meets another between its ends '''
+	index, offset = _crossings(sides, sides)
+	return bool(np.any((offset > 10 * _ON) & (offset < sides.length[index] - 10 * _ON)))
+
+
 def _boundary(node) -> _Arcs:
 	''' arcs lying in the closure of ``node``, among them all of its boundary '''
 	if not isinstance(node, _Node):
@@ -430,7 +436,13 @@ def _boundary(node) -> _Arcs:
 	if node.operation == RegionOperation.OR and not node.negated:
 		return _Arcs.joined([_boundary(child) for child in node.children])
 
-	owned = [leaf.arcs() for leaf in node.leaves()]
+	owned = []
+	for leaf in node.leaves():
+		owned.append(leaf.arcs())
+		if isinstance(leaf, _Polygon) and _crosses_itself(owned[-1]):
+			# which positions are inside such a shape is AST's choice, and the
+			# pieces of its sides could not be judged
+			raise Undescribable("a polygon in it has sides that cross each other")
 	kept = []
 	for k, arcs in enumerate(owned):
 		if not len(arcs):
