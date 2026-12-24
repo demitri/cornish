@@ -329,6 +329,7 @@ CAR_HEADERS = {
 	"turned-90-at-ra-0": _car(CRVAL1=0.0, CRPIX1=-20000.0, CD1_2=-0.01, CD2_1=0.001),
 	"turned-20": _car(CRPIX1=-18500.0, CDELT1=-0.01, CDELT2=0.01, CROTA2=20.0),
 	"galactic": _car("GLON", "GLAT", latitude_first=True, CRPIX2=-20000.0, CD1_2=0.001, CD2_1=-0.01),
+	"helioprojective": _car("HPLN", "HPLT", latitude_first=True, CRPIX2=-20000.0, CD1_2=0.001, CD2_1=-0.01),
 }
 
 
@@ -341,7 +342,7 @@ def _sky_positions(header, pixels):
 
 def _as_frame(header, lonlat):
 	''' (longitude, latitude) in the axis order of the header '''
-	return lonlat[::-1] if header["CTYPE1"].startswith(("DEC", "GLAT")) else lonlat
+	return lonlat[::-1] if header["CTYPE1"].startswith(("DEC", "GLAT", "HPLT")) else lonlat
 
 
 @pytest.mark.parametrize("name", CAR_HEADERS)
@@ -423,6 +424,33 @@ def test_car_move_that_loses_the_reference_pixel_is_undone(scale):
 	header = _car(CRPIX1=95.0, CD1_2=-scale, CD2_1=scale)
 	position = ASTFrameSet.fromFITSHeader(header).convertPoints([95.0, 50.5])
 	assert SkyCoord(*position, unit="deg").separation(SkyCoord(40.0, 0.0, unit="deg")).arcsec < 1e-3
+
+
+def _plain_car(latitude_first=False, **cards):
+	return _car(latitude_first=latitude_first, **{"CDELT1": -0.01, "CDELT2": 0.01, **cards})
+
+
+def _without(header, keyword):
+	del header[keyword]
+	return header
+
+
+@pytest.mark.parametrize("header", [
+	_without(_plain_car(), "CRVAL1"),
+	_without(_plain_car(latitude_first=True), "CRVAL1"),
+	_plain_car(CRPIX1=""),
+	_plain_car(CRVAL2=""),
+	_plain_car(CTYPE1A="RA---CAR", CTYPE2A="DEC--CAR"), # AST makes no frame of this
+	_plain_car(CTYPE1A="GLON-CAR", CTYPE2A="GLAT-CAR", CRVAL1A=3.0),
+], ids=["no-crval1", "dec-first-no-crval1", "blank-crpix1", "blank-crval2", "bare-alternate", "partial-alternate"])
+def test_car_header_with_cards_left_out_is_read(header):
+	primary = header.copy()
+	for keyword in list(primary):
+		if keyword.endswith("A") or primary[keyword] == "":
+			del primary[keyword]
+	expected = _sky_positions(primary, [(10.0, 20.0)])[0]
+	got = ASTFrameSet.fromFITSHeader(header).convertPoints([10.0, 20.0])
+	assert SkyCoord(*_as_frame(header, got), unit="deg").separation(SkyCoord(*expected, unit="deg")).arcsec < 1e-3
 
 
 def test_car_header_with_many_axes_is_read_in_little_memory():

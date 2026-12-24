@@ -21,10 +21,14 @@ _TOLERANCE = 1e-9     # radians
 
 
 def _value(chan:Ast.FitsChan, keyword:str, default=None):
+	''' the value of ``keyword``; ``default`` if it is absent or a blank string, as AST reads it '''
 	try:
-		return chan[keyword]
+		value = chan[keyword]
 	except KeyError:
 		return default
+	if isinstance(value, str) and not value.strip():
+		return default
+	return value
 
 
 def _celestial_axes(chan:Ast.FitsChan) -> dict:
@@ -36,10 +40,10 @@ def _celestial_axes(chan:Ast.FitsChan) -> dict:
 			ctype = str(_value(chan, f"CTYPE{axis}{version}", "")).rstrip()
 			if ctype[4:8] != "-CAR":
 				continue
-			name = ctype[:4].rstrip("-")
-			if name == "RA" or name.endswith("LON"):
+			# the names AST takes for a longitude and a latitude
+			if ctype[:4] in ("RA--", "AZ--") or ctype[1:4] == "LON" or ctype[2:4] == "LN":
 				axes["lon"] = axis
-			elif name == "DEC" or name.endswith("LAT"):
+			elif ctype[:4] in ("DEC-", "EL--") or ctype[1:4] == "LAT" or ctype[2:4] == "LT":
 				axes["lat"] = axis
 		if len(axes) == 2:
 			found[version] = (axes["lon"], axes["lat"])
@@ -118,13 +122,22 @@ def read_frame_set(chan:Ast.FitsChan):
 
 	linear = header.copy()
 	linear.set("CarLin=1") # longitude and latitude are CRVAL plus the intermediate coordinates
+	for version, axes in versions.items():
+		for axis in axes:
+			# with CarLin set, AST does not take 0 for a missing CRVAL
+			keyword = f"CRVAL{axis}{version}"
+			linear[keyword] = float(_value(header, keyword, 0.0))
 	linear = _read(linear)
 
 	naxes = int(frame_set.getframe(Ast.BASE).get("Naxes"))
 	replacement = None
+	systems = 0 # the CAR coordinate systems AST reads
 	for version, axes in versions.items():
 		frames = [i for i in range(1, frame_set.Nframe + 1)
 		          if frame_set.getframe(i).Ident.strip() == version and i != frame_set.Base]
+		if not frames and version:
+			continue # AST makes no frame of this alternate, so there are no positions to check
+		systems += 1
 		if len(frames) != 1:
 			raise ValueError(f"Cannot check AST's reading of the CAR header (WCS version '{version or ' '}').")
 		index = frames[0]
@@ -158,7 +171,7 @@ def read_frame_set(chan:Ast.FitsChan):
 
 	if replacement is None:
 		return frame_set
-	if len(versions) > 1:
+	if systems > 1:
 		raise ValueError("AST reads one of the CAR coordinate systems of this header wrongly, and cannot "
 		                 "be corrected when there is more than one; remove the alternate WCS keywords.")
 	return replacement
