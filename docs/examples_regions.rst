@@ -64,7 +64,7 @@ Circles can be defined as either a center point and a radius or else a center po
 
 	# defined as center + circumference point
 	# ---------------------------------------
-	circle = ASTCircle(center=center, edge_point=[12.7061, -32.6839]) # edge_point also takes SkyCoord
+	circle_from_edge = ASTCircle(center=center, edge_point=[12.7061, -32.6839]) # edge_point also takes SkyCoord
 
 	# define the circle in another frame
 	# ----------------------------------
@@ -79,23 +79,20 @@ Circles have :attr:`~ASTCircle.radius` and :attr:`~ASTCircle.centre` properties 
 
 .. code-block:: python
 
-	circle.radius
-	>>> <Quantity 2. deg>
+	circle.radius # <Quantity 2. deg>
 
 	circle.centre # or "center" if you prefer...
-	>>> array([ 12.70611111, -32.31611111]) # output in degrees
+	# array([ 12.70611111, -32.31611111]), in degrees
 
 New circles can be created by a scale factor or increased by addition from an existing circle.
 
 .. code-block:: python
 
 	scaled_circle = circle * 2.0
-	scaled_circle.radius
-	>>> <Quantity 4. deg>
+	scaled_circle.radius # <Quantity 4. deg>
 
 	larger_circle = circle + 6*u.deg
-	larger_circle.radius
-	>>> <Quantity 8. deg>
+	larger_circle.radius # <Quantity 8. deg>
 
 Converting to Polygons
 ^^^^^^^^^^^^^^^^^^^^^^
