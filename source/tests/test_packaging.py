@@ -1,5 +1,5 @@
 """Packaging check (cornish issue #3): the built wheel must contain every
-file under the cornish package tree, and every module in the unpacked wheel
+file under the cornish package tree and the project's licence, and every module in the unpacked wheel
 must import."""
 import pathlib
 import subprocess
@@ -40,6 +40,8 @@ def test_wheel_contains_and_imports_whole_package(tmp_path):
 			for p in (SOURCE_DIR / "cornish").rglob("*")
 			if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"}
 	assert tree - set(zf.namelist()) == set()
+	(licence,) = [n for n in zf.namelist() if n.endswith(".dist-info/licenses/LICENSE")]
+	assert zf.read(licence) == (SOURCE_DIR.parent / "LICENSE").read_bytes()
 
 	site = tmp_path / "site"
 	zf.extractall(site)

@@ -66,8 +66,8 @@ The earlier matplotlib interface
 --------------------------------
 
 ``cornish.plot.matplotlib.SkyPlot`` is a separate, older class that draws
-directly with matplotlib. It is not developed further and will be removed in
-cornish 2.0.
+directly with matplotlib. It is not developed further and will be removed in a
+later release.
 
 .. autoclass:: cornish.plot.matplotlib.SkyPlot
 	:members:

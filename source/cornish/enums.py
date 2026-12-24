@@ -88,7 +88,7 @@ class Marker(IntEnum):
 #: with no string values of its own, so this is a full table rather than an
 #: alias delta like :data:`SKY_SYSTEM_INPUT_ALIASES`. The same name -> code
 #: pairs as the frozen ``cornish.plot.matplotlib.markerstr2value``, which stays
-#: local to that superseded module and dies with it at 2.0.
+#: local to that superseded module and goes with it.
 MARKER_INPUT_NAMES = {
 	"small circle": Marker.SMALL_CIRCLE,
 	"cross": Marker.CROSS,

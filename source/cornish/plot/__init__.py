@@ -14,7 +14,7 @@ shape (Flask pattern 1) a one-liner. Both properties are gate-enforced by
 ``cornish.plot.matplotlib`` still holds the frozen v1 ``SkyPlot``, superseded by
 this one and deliberately NOT re-exported here: it imports matplotlib at module
 level, and importing it would break the "renders with no matplotlib installed"
-guarantee. It is removed at 2.0.
+guarantee. It is to be removed.
 '''
 
 from .envelope import (SCHEMA_VERSION, GrfOp, LayerAction, PrimType, canonical_json,
