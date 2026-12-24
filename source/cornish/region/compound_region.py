@@ -13,7 +13,6 @@ from .region import (ASTRegion, _unwrap_region, _require_compatible_frames,
                      _collect_wcs, _AST_COMBINE_FAILED_MSG, _degenerate_disc,
                      _disc_escape_points, _box_escape_points, _verify_encloses,
                      _sky_box_from_frame_bounds)
-from ._axis_order import is_latitude_first
 from .polygon import ASTPolygon
 from ..enums import RegionOperation
 from ..exc import CoordinateSystemsCouldNotBeMapped, RegionNotConnected
@@ -464,43 +463,22 @@ class ASTCompoundRegion(ASTRegion):
 		        and bridge.is_sky(self.astObject)
 		        and _members_share_frame(self, _frame_signature(self)))
 
-	def _unionCover(self) -> Tuple[np.ndarray, np.ndarray]:
-		''' Verified frame-unit bounds of a sky union, from its members' bounds (longitude wrap-aware). '''
+	def _boundsWithoutBoundary(self, why) -> Tuple[np.ndarray, np.ndarray]:
+		"""
+		Verified frame-unit bounds of a sky union with a member (a MOC) whose
+		boundary is not arcs: the cover of its members' bounds, longitude
+		wrap-aware. Any other compound raises.
+		"""
+		if not self._isSkyUnion():
+			return super()._boundsWithoutBoundary(why)
 		lower, upper = _union_frame_bounds(self)
-		# a circle's own bounds can fall short of its edge, so the cover is never
-		# allowed to shrink AST's latitude range for the union
+		# AST's latitude range for the union is kept too, within the poles
 		ast_lower, ast_upper = self.astObject.getregionbounds()
-		lower = np.array([lower[0], min(lower[1], ast_lower[1])])
-		upper = np.array([upper[0], max(upper[1], ast_upper[1])])
+		lower = np.array([lower[0], max(min(lower[1], ast_lower[1]), -np.pi/2)])
+		upper = np.array([upper[0], min(max(upper[1], ast_upper[1]), np.pi/2)])
 		probe_points, offset = _box_escape_points(self.astObject, lower, upper)
 		_verify_encloses(self.astObject, probe_points, offset, "bounds")
 		return lower, upper
-
-	@property
-	def bounds(self) -> Tuple:
-		'''
-		Lower and upper coordinate points that bound this region, verified (see
-		:attr:`ASTRegion.bounds`).
-
-		For a non-negated union on a sky frame the bounds are the cover of the
-		members' bounds, wrap-aware: ``lower`` longitude is greater than
-		``upper`` when the box crosses 0, and equal to it when the union covers
-		every longitude. (AST's own box for a union can miss part of it, so it is
-		not used.) The cover is verified like any other bound.
-
-		:raises ValueError: the bounds do not enclose the region (a negated
-			region, or a member whose own bounds do not)
-		'''
-		if not self._isSkyUnion() or is_latitude_first(self.astObject):
-			return super().bounds
-		lower, upper = self._unionCover()
-		return (bridge.from_frame_units(lower, self.astObject),
-		        bridge.from_frame_units(upper, self.astObject))
-
-	def _frameBounds(self) -> Tuple[np.ndarray, np.ndarray]:
-		if self._isSkyUnion():
-			return self._unionCover()
-		return super()._frameBounds()
 
 	@property
 	def uncertainty(self):

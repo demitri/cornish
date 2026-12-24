@@ -3,7 +3,6 @@ from __future__ import annotations # remove in Python 3.10
 
 import os
 import math
-import itertools
 import logging
 import numbers
 import warnings
@@ -17,6 +16,7 @@ import numpy as np
 from .box import ASTBox
 from .region import ASTRegion
 from ._footprint_check import check_footprint, check_image_on_sky
+from ._sphere_bounds import enclosed_area, vectors
 from ..mapping import ASTFrame, ASTSkyFrame, ASTFrameSet
 from .. import _pyast_bridge as bridge
 from .._validation import as_integer
@@ -700,24 +700,8 @@ class ASTPolygon(ASTRegion):
 		if self.isNegated:
 			vertices = vertices[:, ::-1]
 
-		# The signed solid angles of a fan of triangles from one apex, a to b to c
-		# (Van Oosterom and Strackee 1983). AST's angle() is not used: it loses
-		# polygons of a few arcseconds.
-		lon, lat = vertices
-		points = np.array([np.cos(lat)*np.cos(lon), np.cos(lat)*np.sin(lon), np.sin(lat)]).T
-		# The fan is undefined if a vertex is opposite its apex. Should every
-		# vertex have its opposite in the polygon, one of n + 1 other directions
-		# is free, since n vertices cannot be opposite them all.
-		others = (np.array([math.cos(k), math.sin(k), 0.3]) / math.hypot(1, 0.3) for k in range(len(points) + 1))
-		apex = next(a for a in itertools.chain(points, others) if np.min(1 + points @ a) > 1e-9)
-
-		total = 0.0
-		for b, c in zip(points, np.roll(points, -1, axis=0)):
-			# the differences keep the triple product accurate for small triangles
-			total += 2 * math.atan2(np.dot(apex, np.cross(b - apex, c - apex)),
-			                        1 + apex @ b + b @ c + c @ apex)
 		# the inside is to the right of the sides, seen from outside the sphere
-		return (-total % (4 * math.pi)) * u.sr
+		return enclosed_area(vectors(*vertices)) * u.sr
 
 	def toPolygon(self, npoints=200, maxerr:astropy.units.Quantity=1.0*u.arcsec) -> ASTPolygon:
 		'''

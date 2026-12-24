@@ -45,8 +45,8 @@ so it must be rejected as a TYPE error at the boundary.
 **2. AST's bounds machinery ignores negation; its membership machinery does
 not.** `getregiondisc` and `getregionbounds` answer about the un-negated shape,
 so `(~a).bounds` used to hand back `a`'s own box while `~a` covers the rest of
-the sky. `.bounds`, `boundingBox()` and `boundingCircle()` now probe just
-outside the bound they are about to return and raise if the region has members
+the sky. Where `.bounds`, `boundingBox()` and `boundingCircle()` return AST's
+values, they probe just outside them and raise if the region has members
 there. `ASTCircle.boundingCircle()`'s `return self` shortcut carried the same
 hole and now refuses a negated circle.
 
@@ -114,23 +114,32 @@ post-condition (untested for this case) guards such a polygon. Turning a small
 circle into a polygon of 5 or 6 points can raise `ValueError` (the interior
 probe falls outside so few vertices); 7 or more points work.
 
-`bounds` of a non-negated union on a sky frame is the wrap-aware cover of its
-members' bounds (AST's own box for a union can miss a sliver, e.g.
-`ASTCircle([355,0],3) | ASTCircle([5,60],3)`), verified like any other bound:
-`ASTCircle(center=[0,0], radius=5) | ASTCircle(center=[0.1,0], radius=5)` gives
-lower longitude 355, upper 5.1. A union covering every longitude reads lower ==
-upper longitude, as AST's polar-circle bounds do. A negated union, or a union
-with a member whose own bounds do not enclose it, raises the negation message.
-`boundingBox()` of any region on a sky frame (a union included) builds the box
-from centre and corner (`_sky_box_from_frame_bounds`), which describes a box
-across RA=0 correctly; two opposite corners would read it as the complementary
-box. A region covering every longitude (one holding a pole) raises `ValueError`
-there; AST's raw bounds for it run longitude 0 to 2pi (the public `bounds` read lower == upper),
-whereas a zero-width meridian region, even one ending at a pole, has equal raw
-longitudes and keeps its box. Regions on a non-sky frame
-keep the two-corner box. `bounds` of an intersection of near-coincident circles
-can still raise the negation message (AST's box for the lens fails the probes),
-and a circle's AST latitude bound can fall a few arcseconds short of its edge.
+On a sky frame, `bounds` of a circle, polygon or compound region, and
+`boundingCircle()` of a polygon or compound, are computed by cornish from the
+boundary as arcs of circles (`region/_sphere_bounds.py`), not by AST, whose
+polygon bounds are those of the vertices and whose intersection bounds and discs
+miss the corners. A side of a polygon is a great circle; a box is two caps about
+the pole and two hemispheres. Bounds are exact to rounding; the circle is the
+smallest under 90 degrees and holds the region above that. A box keeps AST's
+bounds and disc, and so does a circle mapped by more than a change of sky
+coordinates. A polygon or compound so mapped (e.g. a compound built in pixel
+coordinates and mapped to the sky through a WCS) raises `ValueError`, as does a
+compound holding a MOC that is not a union; such a union is bounded by the cover
+of its members' bounds. A mapped region is checked against AST's boundary mesh
+before its arcs are believed. A pole is asked about through the positions round
+it, not at it: it can lie on a side of a member that is not boundary of the
+whole. An empty region raises, and so does one that is the outside of a shape:
+a negated circle or box, a polygon covering more than a hemisphere, and the
+compounds that follow from those (`a | ~b`).
+A region with every longitude reads lower == upper longitude.
+`boundingBox()` of any region on a sky frame builds the box from centre and
+corner (`_sky_box_from_frame_bounds`), which describes a box across RA=0
+correctly; two opposite corners would read it as the complementary box. A region
+covering every longitude raises `ValueError` there; its raw bounds run longitude
+0 to 2pi, whereas a zero-width meridian region, even one ending at a pole, has
+equal raw longitudes and keeps its box. Regions on a non-sky frame keep the
+two-corner box and AST's bounds, which fall short at the corners of an
+intersection (two radius-10 circles 10 apart: y to 8.607, not 8.660).
 
 `ASTBox.toPolygon` adds vertices along a sky box's constant-latitude sides, in
 the frame the box was defined in, until the polygon is within `maxerr` (0.1

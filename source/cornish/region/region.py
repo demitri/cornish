@@ -26,6 +26,7 @@ from ..enums import MeshType, OverlapType, RegionOperation
 from .._validation import as_integer
 from .. import _pyast_bridge as bridge
 from ._axis_order import is_latitude_first, other_order
+from ._sphere_bounds import is_described, lon_lat_bounds, bounding_circle, Undescribable
 from .._registry import region_from_ast
 
 #: Module-level default for region constructors' ``uncertainty`` parameter.
@@ -1135,13 +1136,23 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		'''
 		Lower and upper coordinate points that bound this region.
 
-		The values AST returns are VERIFIED before they are handed back:
-		``getregionbounds`` ignores the region's ``Negated`` state entirely,
-		while containment does not, so ``(~a).bounds`` would otherwise silently
-		return ``a``'s own box (§4.4 / D30).
+		On a sky frame the lower longitude is greater than the upper when the
+		box crosses 0. For a circle, polygon or compound region on the sky the
+		box is exact (to rounding): the smallest that holds the region, whose
+		sides are great circles for a polygon, so it can reach past the
+		vertices. A sky system that is not exactly a rotation of another (FK4)
+		widens the box of a compound mapped between them by under an arcsecond.
+		Longitudes read 0 to 0 for a region with every longitude, e.g. one
+		holding a pole.
 
-		:raises ValueError: the bounds AST returned do not enclose this region's
-			membership (a negated region, in every case observed)
+		For other regions the values are AST's, checked before they are
+		returned: ``getregionbounds`` ignores the region's ``Negated`` state,
+		while containment does not (§4.4 / D30).
+
+		:raises ValueError: the region is empty, or the outside of a shape
+			(negated), or its boundary cannot be worked out (a polygon or compound
+			mapped by more than a change of sky coordinates, or a compound that is
+			not a union and holds a MOC)
 		'''
 
 		view = self._longitudeFirst()
@@ -1149,14 +1160,7 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 			lower_bounds, upper_bounds = view.bounds
 			return (lower_bounds[::-1], upper_bounds[::-1])
 
-		lower_bounds, upper_bounds = self.astObject.getregionbounds()
-
-		# lower_bounds and upper_bounds are n-dimensional arrays
-		# e.g. for a 2D image,
-		# [-10,5], [10,20] <- (ra, dec) or pixel bounds
-
-		probe_points, offset = _box_escape_points(self.astObject, lower_bounds, upper_bounds)
-		_verify_encloses(self.astObject, probe_points, offset, "bounds")
+		lower_bounds, upper_bounds = self._frameBounds()
 
 		lower_bounds = bridge.from_frame_units(lower_bounds, self.astObject)
 		upper_bounds = bridge.from_frame_units(upper_bounds, self.astObject)
@@ -1186,10 +1190,35 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		return _sky_box_from_frame_bounds(self, lower, upper)
 
 	def _frameBounds(self) -> Tuple[np.ndarray, np.ndarray]:
-		''' the verified bounds in frame units (radians on a sky frame) '''
-		self.bounds # verifies, or raises
+		"""
+		The bounds in frame units (radians on a sky frame), longitude first;
+		not for a latitude-first frame (see :meth:`_longitudeFirst`).
+		"""
+		# n-dimensional arrays, e.g. [-10,5], [10,20] <- (ra, dec) or pixel bounds
+		if is_described(self.astObject):
+			try:
+				return lon_lat_bounds(self.astObject)
+			except Undescribable as e:
+				return self._boundsWithoutBoundary(e)
+		return self._astBounds()
+
+	def _boundsWithoutBoundary(self, why:Undescribable) -> Tuple[np.ndarray, np.ndarray]:
+		''' :meth:`_frameBounds` of a region whose boundary cannot be written as arcs '''
+		# AST's answer for one mapped circle holds it
+		if self.astObject.Class != "Circle":
+			raise ValueError(f"bounds: they cannot be worked out for this region: {why}.") from why
+		return self._astBounds()
+
+	def _astBounds(self) -> Tuple[np.ndarray, np.ndarray]:
+		''' AST's bounds in frame units, verified '''
 		lower, upper = self.astObject.getregionbounds()
+		probe_points, offset = _box_escape_points(self.astObject, lower, upper)
+		_verify_encloses(self.astObject, probe_points, offset, "bounds")
 		return np.asarray(lower, dtype=float), np.asarray(upper, dtype=float)
+
+	def _isSkyUnion(self) -> bool:
+		''' True for a union bounded by the cover of its members (see ASTCompoundRegion) '''
+		return False
 
 	def _longitudeFirst(self) -> Optional["ASTRegion"]:
 		'''
@@ -1206,6 +1235,11 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		'''
 		Returns the smallest circle (:py:class:`ASTCircle`) that bounds this region.
 
+		For a polygon or compound region on the sky it is exact (to rounding)
+		when its radius is under 90 degrees; a larger one holds the region but
+		may not be the smallest. (A compound mapped to or from FK4 is widened by
+		under an arcsecond.) For other regions it is AST's disc.
+
 		It is up to the caller to know that this is a 2D region (only minimal checks are made).
 		:raises cornish.exc.NotA2DRegion: raised when attempting to get a bounding circle for a region that is not 2D
 		'''
@@ -1218,6 +1252,18 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		if view is not None:
 			circle = view.boundingCircle()
 			return ASTCircle(frame=self, center=circle.center[::-1], radius=circle.radius)
+
+		if is_described(self.astObject):
+			try:
+				centre, radius = bounding_circle(self.astObject)
+			except Undescribable as e:
+				# AST's disc is all there is for one mapped circle, or a union with a MOC
+				if self.astObject.Class != "Circle" and not self._isSkyUnion():
+					raise ValueError(f"boundingCircle: it cannot be worked out for this region: {e}.") from e
+			else:
+				return ASTCircle(frame=self,
+				                 center=bridge.from_frame_units(centre, self.astObject),
+				                 radius=bridge.from_frame_distance(radius, self.astObject))
 
 		centre, radius = self.astObject.getregiondisc() # returns frame units (radians on sky)
 

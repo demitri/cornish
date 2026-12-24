@@ -1,5 +1,6 @@
 '''
-Reads a FITS header into a frame set, correcting what AST gets wrong for CAR.
+Reads a FITS header into a frame set, correcting what AST gets wrong for CAR (and,
+in :mod:`._units`, for sky axes not in degrees).
 
 When the reference point of a CAR image is more than 180 degrees of longitude
 from the image, AST moves CRPIX by a whole turn. It changes the CRPIX of the
@@ -14,6 +15,8 @@ import string
 
 import numpy as np
 import starlink.Ast as Ast
+
+from ._units import sky_axes_in_degrees
 
 _SAMPLES = 25         # along each pixel axis, of an image with up to two
 _POINTS = 25**2       # about the most sample pixels, for more axes than that
@@ -115,12 +118,15 @@ def read_frame_set(chan:Ast.FitsChan):
 	``chan.read()``, with CAR positions as the header gives them (whole turns of
 	longitude apart at most). The read removes the WCS cards from ``chan``.
 
-	:raises ValueError: AST's reading of a CAR header is wrong and cannot be corrected
+	:raises ValueError: AST's reading of a CAR header is wrong and cannot be corrected,
+		or a sky axis is in a unit that cannot be turned into degrees
 	'''
-	header = chan.copy()
 	# a frame set stored in the header in AST's own form is read from that, not
-	# from the CAR cards
+	# from the WCS cards
 	native = chan.get("Encoding") == "NATIVE"
+	if not native:
+		sky_axes_in_degrees(chan)
+	header = chan.copy()
 	frame_set = chan.read()
 	if native:
 		return frame_set
