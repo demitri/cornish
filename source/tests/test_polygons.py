@@ -435,6 +435,7 @@ def test_pickled_polygon_keeps_isNegated(latitude_first, negate, step, south):
 	if latitude_first:
 		corners = corners[:, ::-1]
 	polygon = ASTPolygon(frame=_sky_frame(latitude_first), points=corners)
+	polygon.astObject.ID = "footprint-42"
 	if negate:
 		polygon.negate()
 	probes = [[30.0, south + 1], [35.0, south + 1], [210.0, -south - 1]]
@@ -444,6 +445,7 @@ def test_pickled_polygon_keeps_isNegated(latitude_first, negate, step, south):
 	restored = pickle.loads(pickle.dumps(polygon))
 
 	assert restored.isNegated is polygon.isNegated
+	assert restored.astObject.ID == "footprint-42"
 	assert [restored.containsPoint(p) for p in probes] == [polygon.containsPoint(p) for p in probes]
 
 
