@@ -1153,6 +1153,8 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 			(negated), or its boundary cannot be worked out (a polygon or compound
 			mapped by more than a change of sky coordinates, or a compound that is
 			not a union and holds a MOC, an ellipse or another such region)
+		:raises cornish.exc.UnsupportedASTClass: a union with a member cornish
+			does not wrap, such as an ellipse
 		'''
 
 		view = self._longitudeFirst()
@@ -1238,7 +1240,8 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		For a polygon or compound region on the sky it is exact (to rounding)
 		when its radius is under 90 degrees; a larger one holds the region but
 		may not be the smallest. (A compound mapped to or from FK4 is widened by
-		under an arcsecond.) For other regions it is AST's disc.
+		under an arcsecond.) For other regions, a union holding a MOC among
+		them, it is AST's disc.
 
 		It is up to the caller to know that this is a 2D region (only minimal checks are made).
 		:raises cornish.exc.NotA2DRegion: raised when attempting to get a bounding circle for a region that is not 2D
