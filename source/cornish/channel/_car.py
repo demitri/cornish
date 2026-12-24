@@ -82,12 +82,14 @@ def _differ(a:np.ndarray, b:np.ndarray) -> bool:
 	return bool(np.any(separation > _TOLERANCE))
 
 
-def _sample_pixels(header:Ast.FitsChan, intermediate, naxes:int) -> np.ndarray:
+def _sample_pixels(header:Ast.FitsChan, intermediate, naxes:int) -> tuple:
 	'''
 	Pixels, (naxes, n), over the pixel axes that move longitude or latitude; the
 	other axes stay at the first pixel. They are a grid over the image and a grid
 	over the positions the projection has, brought into the image: an image of
 	large pixels can have all of those between the points of the first.
+
+	Also returns how many of the pixels, the first ones, are the grid over the image.
 	'''
 	origin = np.ones((naxes, 1))
 	matrix = intermediate(origin + np.eye(naxes)) - intermediate(origin)
@@ -101,10 +103,11 @@ def _sample_pixels(header:Ast.FitsChan, intermediate, naxes:int) -> np.ndarray:
 	found = 1 + np.linalg.pinv(matrix[:, moving]) @ (positions - intermediate(origin))
 	found = np.clip(found, 0.5, np.array(sizes)[:, np.newaxis] + 0.5)
 
+	even = grid.shape[1]
 	grid = np.hstack([grid, found])
 	pixels = np.ones((naxes, grid.shape[1]))
 	pixels[moving] = grid
-	return pixels
+	return pixels, even
 
 
 def read_frame_set(chan:Ast.FitsChan):
@@ -115,7 +118,12 @@ def read_frame_set(chan:Ast.FitsChan):
 	:raises ValueError: AST's reading of a CAR header is wrong and cannot be corrected
 	'''
 	header = chan.copy()
+	# a frame set stored in the header in AST's own form is read from that, not
+	# from the CAR cards
+	native = chan.get("Encoding") == "NATIVE"
 	frame_set = chan.read()
+	if native:
+		return frame_set
 	versions = _celestial_axes(header)
 	if not versions or not isinstance(frame_set, Ast.FrameSet):
 		return frame_set
@@ -148,13 +156,12 @@ def read_frame_set(chan:Ast.FitsChan):
 			crval = [float(_value(header, f"CRVAL{axis}{version}", 0.0)) for axis in axes]
 			return np.degrees(_tran(linear, index, points, axes)) - np.array(crval)[:, np.newaxis]
 
-		pixels = _sample_pixels(header, intermediate, naxes)
+		pixels, even = _sample_pixels(header, intermediate, naxes)
 
 		ast_sky = _tran(frame_set, index, pixels, axes)
 		direct = _tran(unmoved, index, pixels, axes)
-		if np.all(np.isfinite(direct)):
-			right = np.all(np.isfinite(ast_sky)) and not _differ(ast_sky, direct)
-		else:
+		truth = direct
+		if not np.all(np.isfinite(direct)):
 			# Part of the image is more than 180 degrees from the reference point,
 			# where only a whole turn gives a position. The intermediate longitude
 			# x is linear in the pixel position, so the pixel a whole number of
@@ -164,8 +171,13 @@ def read_frame_set(chan:Ast.FitsChan):
 			turns = np.zeros((2, pixels.shape[1]))
 			turns[0] = 360 * np.round(intermediate(pixels)[0] / 360)
 			truth = _tran(unmoved, index, pixels - np.linalg.pinv(matrix) @ turns, axes)
-			# AST must also have every position the header gives as written
-			right = not _differ(ast_sky, truth) and not np.any(np.isfinite(direct[0]) & ~np.isfinite(ast_sky[0]))
+		# AST's move may lose some of the positions of the header as written and
+		# gain others, but it must give no wrong one and not cover less. Coverage
+		# is judged on the grid over the image, then on all the samples, for an
+		# image of pixels too large for the grid.
+		has, written = np.isfinite(ast_sky[0]), np.isfinite(direct[0])
+		right = (not _differ(ast_sky, truth) and not np.any(has & ~np.isfinite(truth[0]))
+		         and (has[:even].sum(), has.sum()) >= (written[:even].sum(), written.sum()))
 		if not right:
 			replacement = unmoved
 

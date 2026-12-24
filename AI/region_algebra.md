@@ -224,7 +224,10 @@ raises `ValueError`. There is no other way of building such a footprint.
   the wrong pixel axis of a latitude-first or rotated image whose reference point
   is far from it, so `channel/_car.py` checks every CAR reading (in
   `ASTFITSChannel.frameSet`, so frame sets as well as footprints) against AST's
-  reading with CRPIX left as written, and uses that one when the two differ.
+  reading with CRPIX left as written, and uses that one when AST's gives a wrong
+  position or covers less of the image (a frame set stored in the header in AST's
+  own form is not checked). Of an image that straddles half a turn from its
+  reference point, only the side AST or the header keeps has positions.
   `CarLin` is used only to find pixels a whole turn apart: its sky-to-pixel
   direction does not wrap longitude. A header with two CAR systems of which one is
   read wrongly raises.

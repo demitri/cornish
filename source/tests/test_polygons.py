@@ -383,6 +383,35 @@ def test_car_pixels_beyond_half_a_turn_have_no_wrong_position():
 		ASTPolygon.fromFITSHeader(header)
 
 
+@pytest.mark.parametrize("centre", [183.0, 184.9])
+def test_car_move_that_covers_more_of_the_image_is_kept(centre):
+	''' a 10 degree image centred just past half a turn: AST's move keeps the larger part, at the right places '''
+	header = _plain_car(CDELT1=-0.1, CDELT2=0.1, CRVAL1=0.0, CRPIX1=50.5 + centre / 0.1)
+	position = ASTFrameSet.fromFITSHeader(header).convertPoints([50.5, 50.5])
+	assert SkyCoord(*position, unit="deg").separation(SkyCoord(centre, 0.0, unit="deg")).arcsec < 1e-3
+
+
+def test_car_header_with_a_stored_frame_set_is_read_from_that():
+	''' AST's own form of a frame set in the cards, next to the FITS-WCS cards of the same image '''
+	header = _plain_car()
+	stored = Ast.FitsChan(None, None, "Encoding=NATIVE")
+	fits_wcs = Ast.FitsChan()
+	for card in header.cards:
+		fits_wcs.putfits(card.image, False)
+	fits_wcs.clear("Card")
+	frame_set = fits_wcs.read()
+	# as Starlink tools do, with a second frame that has no name of its own
+	frame_set.addframe(Ast.BASE, Ast.UnitMap(2), Ast.Frame(2, "Domain=PIXEL"))
+	frame_set.Current = 2 # the sky
+	stored.write(frame_set)
+	stored.clear("Card")
+	combined = header.copy()
+	combined.extend(fits.Header.fromstring("".join(card.ljust(80) for card in stored)).cards)
+	frames = ASTFrameSet.fromFITSHeader(combined)
+	got = frames.convertPoints([10.0, 20.0])
+	assert SkyCoord(*got, unit="deg").separation(SkyCoord(*_sky_positions(header, [(10.0, 20.0)])[0], unit="deg")).arcsec < 1e-3
+
+
 @pytest.mark.parametrize("latitude_first", [False, True], ids=["ra-first", "dec-first"])
 def test_footprint_area(latitude_first):
 	''' a 0.49 degree TAN field: the solid angle of a rectangle on the tangent plane '''
