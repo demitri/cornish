@@ -383,9 +383,9 @@ def test_car_pixels_beyond_half_a_turn_have_no_wrong_position():
 		ASTPolygon.fromFITSHeader(header)
 
 
-@pytest.mark.parametrize("centre", [183.0, 184.9])
+@pytest.mark.parametrize("centre", [183.0, 184.9, 185.0])
 def test_car_move_that_covers_more_of_the_image_is_kept(centre):
-	''' a 10 degree image centred just past half a turn: AST's move keeps the larger part, at the right places '''
+	''' a 10 degree image centred just past half a turn, or with an edge at it: AST's move keeps the larger part, at the right places '''
 	header = _plain_car(CDELT1=-0.1, CDELT2=0.1, CRVAL1=0.0, CRPIX1=50.5 + centre / 0.1)
 	position = ASTFrameSet.fromFITSHeader(header).convertPoints([50.5, 50.5])
 	assert SkyCoord(*position, unit="deg").separation(SkyCoord(centre, 0.0, unit="deg")).arcsec < 1e-3

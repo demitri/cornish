@@ -158,6 +158,7 @@ def read_frame_set(chan:Ast.FitsChan):
 
 		pixels, even = _sample_pixels(header, intermediate, naxes)
 
+		x, y = intermediate(pixels)
 		ast_sky = _tran(frame_set, index, pixels, axes)
 		direct = _tran(unmoved, index, pixels, axes)
 		truth = direct
@@ -169,8 +170,12 @@ def read_frame_set(chan:Ast.FitsChan):
 			origin = np.ones((naxes, 1))
 			matrix = intermediate(origin + np.eye(naxes)) - intermediate(origin)
 			turns = np.zeros((2, pixels.shape[1]))
-			turns[0] = 360 * np.round(intermediate(pixels)[0] / 360)
+			turns[0] = 360 * np.round(x / 360)
 			truth = _tran(unmoved, index, pixels - np.linalg.pinv(matrix) @ turns, axes)
+		# exactly half a turn from the reference point, or at a pole, rounding
+		# decides whether there is a position, so such samples are left out
+		clear = (np.abs(np.abs(x - 360 * np.round(x / 360)) - 180) > 1e-6) & (np.abs(np.abs(y) - 90) > 1e-6)
+		ast_sky, direct, truth = (np.where(clear, sky, np.nan) for sky in (ast_sky, direct, truth))
 		# AST's move may lose some of the positions of the header as written and
 		# gain others, but it must give no wrong one and not cover less. Coverage
 		# is judged on the grid over the image, then on all the samples, for an
