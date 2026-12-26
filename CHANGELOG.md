@@ -47,7 +47,7 @@ Check results computed with 1.1 (installed from its source).
   `ASTCircle.dilatedBy` to grow a circle.
 * `ASTRegion.fromFITSHeader` and `ASTPolygon.fromFITSHeader` raise `ValueError`
   when no polygon matches the image to 1% of each side: images that go round
-  the sky or past a pole, and most wide fields that are not TAN.
+  the sky or past a pole, and some wide fields that are not TAN.
 * A negated region (one that is the outside of a shape) raises `ValueError`
   from `bounds`, `boundingBox()` and `boundingCircle()`; a region covering
   every longitude raises from `boundingBox()`.

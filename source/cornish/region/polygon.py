@@ -154,8 +154,8 @@ class ASTPolygon(ASTRegion):
 
 		:raises ValueError: no such polygon can be made: the image goes all the
 		  way round the sky, runs past a pole or off its projection, or has
-		  edges too far from great circles (typically a wide field of a
-		  projection other than TAN).
+		  edges too far from great circles (some wide fields of projections
+		  other than TAN).
 
 		On a latitude-first sky frame (a DEC, RA header) a field narrower than
 		about an arcminute may be refused (``ValueError``).

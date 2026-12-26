@@ -223,7 +223,7 @@ the header's WCS (`tran`, both ways), which uses none of AST's Region code:
   image side.
 
 So an image that goes round the sky, runs past a pole or off its projection, or has
-edges far from great circles (a wide field of most projections other than TAN)
+edges far from great circles (some wide fields of projections other than TAN)
 raises `ValueError`. There is no other way of building such a footprint.
 
 - Membership in a returned footprint has AST's isolated wrong answers (defect 4
