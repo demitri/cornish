@@ -246,7 +246,12 @@ class ASTPolygon(ASTRegion):
 			elif isinstance(mapped, Ast.Box):
 				# four corners, not toPolygon(): a footprint keeps to 'maxvert'
 				# (check_footprint refuses a field whose sides they cannot follow)
-				fast_path_region = ASTBox(ast_object=mapped)._cornerPolygon()
+				try:
+					fast_path_region = ASTBox(ast_object=mapped)._cornerPolygon()
+				except ValueError:
+					# AST's box has parallels and meridians for sides, which the image
+					# need not have; the mesh path follows the header's outline instead
+					fast_path_region = None
 			# a Circle (or anything else) cannot represent the field as an exact
 			# polygon; fall through to the mesh path with its controlled maxerr
 

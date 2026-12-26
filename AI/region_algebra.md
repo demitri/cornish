@@ -228,8 +228,12 @@ raises `ValueError`. There is no other way of building such a footprint.
 
 - Membership in a returned footprint has AST's isolated wrong answers (defect 4
   below) at any size, and more of them for a side under about an arcsecond.
-- Some ordinary headers raise `ValueError` because AST finds its polygon
-  degenerate (a plain SIN field of 1 degree at Dec 45 is one).
+- AST maps some pixel boxes to a sky box, which the image need not be: the
+  footprint is its four corners. Where that polygon does not reproduce AST's
+  box, the footprint comes from the boundary mesh.
+  Where it does, but misses the header's image by over 1% of a side, the header
+  is refused: AST's `downsize`, on the mesh path, can end the process on some
+  wide fields.
 - AST's reading of the header is taken as the truth. For CAR it moves CRPIX on
   the wrong pixel axis of a latitude-first or rotated image whose reference point
   is far from it, so `channel/_car.py` checks every CAR reading (in

@@ -1377,17 +1377,19 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 			with the AST error chained
 		'''
 		try:
-			probe = self.astObject.getregionmesh(MeshType.SURFACE)[:, 0]
+			mesh = self.astObject.getregionmesh(MeshType.SURFACE)
 		except Ast.AstError as e:
 			raise ValueError(
 				"This region has no interior points: it is empty (e.g. an intersection of "
 				"disjoint regions, or a region differenced with itself) or its mesh could "
 				"not be generated.") from e
-		if self.astObject.pointinregion(probe):
+		# a mesh point can lie on the edge, where rounding puts it outside
+		probe = next((point for point in mesh.T if self.astObject.pointinregion(point)), None)
+		if probe is not None:
 			interior = self._strictlyInterior(probe)
 			return probe if interior is None else interior
 
-		# The mesh point is not a member. Two things produce that, and they must
+		# No mesh point is a member. Two things produce that, and they must
 		# not be conflated:
 		#
 		#  (a) getregionmesh(SURFACE) is NEGATION-BLIND for Ast.Box — and, as far

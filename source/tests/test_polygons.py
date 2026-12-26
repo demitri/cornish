@@ -275,14 +275,6 @@ def test_box_outline_follows_a_mapping_that_bends_meridians():
 	for lon, inside in ((9.99, False), (10.01, True), (19.99, True), (20.01, False)):
 		assert polygon.containsPoint((lon + shift, 65)) == inside
 
-def test_footprint_four_great_circles_cannot_follow_is_refused():
-	''' 200 degrees of RA about the equator, whose sides are parallels, gives no polygon at all. '''
-	header = fits.Header([("NAXIS", 2), ("NAXIS1", 200), ("NAXIS2", 40), ("CTYPE1", "RA---CAR"), ("CTYPE2", "DEC--CAR"),
-	                      ("CRVAL1", 180.0), ("CRVAL2", 0.0), ("CRPIX1", 100.5), ("CRPIX2", 20.5),
-	                      ("CDELT1", -1.0), ("CDELT2", 1.0)])
-	with pytest.raises(ValueError, match="reproduces this region"):
-		ASTRegion.fromFITSHeader(header)
-
 def car_image(nx, ny, scale=1.0, crval1=180.0, crpix1=None, crpix2=None):
 	return fits.Header([("NAXIS", 2), ("NAXIS1", nx), ("NAXIS2", ny), ("CTYPE1", "RA---CAR"), ("CTYPE2", "DEC--CAR"),
 	                    ("CRVAL1", crval1), ("CRVAL2", 0.0), ("CRPIX1", (nx + 1)/2 if crpix1 is None else crpix1),
@@ -302,7 +294,9 @@ def car_image(nx, ny, scale=1.0, crval1=180.0, crpix1=None, crpix2=None):
 	(car_image(150, 60), "off the image, would be inside it"),
 	# latitude 35 to 45: the upper side bulges 1.09% of the height past the image
 	(car_image(10, 10, crpix2=-34.5), "off the image, would be inside it"),
-], ids=["one-pixel-360", "all-round", "past-the-pole", "70x10-at-40", "150x60", "10x10-at-40"])
+	# 200 degrees of longitude about the equator, whose sides are parallels
+	(car_image(200, 40), "off the image, would be inside it"),
+], ids=["one-pixel-360", "all-round", "past-the-pole", "70x10-at-40", "150x60", "10x10-at-40", "200x40"])
 def test_footprint_that_cannot_be_right_is_refused(header, why):
 	with pytest.raises(ValueError, match=why):
 		ASTRegion.fromFITSHeader(header)
@@ -424,6 +418,32 @@ def test_footprint_area(latitude_first):
 	half = np.radians(0.00049) * 500
 	solid_angle = 4 * np.arcsin(half**2 / (1 + half**2))
 	assert ASTPolygon.fromFITSHeader(header).area.to_value(u.sr) == pytest.approx(solid_angle, rel=1e-6)
+
+
+@pytest.mark.parametrize("latitude_first", [False, True], ids=["ra-first", "dec-first"])
+@pytest.mark.parametrize("projection, dec, width", [
+	# AST maps these pixel boxes to a sky box: the first one's interior mesh
+	# starts on a corner, which rounding puts outside; the four corners of the
+	# second do not reproduce its box
+	("SIN", 45.0, 1.0),
+	("SIN", -82.0, 5.0),
+], ids=["sin-at-45", "sin-near-the-pole"])
+def test_footprint_of_an_ordinary_image(projection, dec, width, latitude_first):
+	ctype, crval = [f"RA---{projection}", f"DEC--{projection}"], [10.0, dec]
+	if latitude_first:
+		ctype, crval = ctype[::-1], crval[::-1]
+	header = fits.Header([("NAXIS", 2), ("NAXIS1", 512), ("NAXIS2", 512), ("CTYPE1", ctype[0]), ("CTYPE2", ctype[1]),
+	                      ("CRVAL1", crval[0]), ("CRVAL2", crval[1]), ("CRPIX1", 256.5), ("CRPIX2", 256.5),
+	                      ("CDELT1", -width / 512), ("CDELT2", width / 512)])
+	if latitude_first:
+		header["CDELT1"], header["CDELT2"] = width / 512, -width / 512
+	footprint = ASTPolygon.fromFITSHeader(header)
+
+	wcs = WCS(header)
+	for x, y in ((0.02, 0.02), (0.02, 0.98), (0.98, 0.02), (0.98, 0.98), (0.5, 0.5), (-0.02, 0.5), (1.02, 0.5),
+	             (0.5, -0.02), (0.5, 1.02)):
+		position = wcs.all_pix2world([[x * 512 + 0.5, y * 512 + 0.5]], 1)[0]
+		assert footprint.containsPoint(tuple(position)) == (0 <= x <= 1 and 0 <= y <= 1), (x, y)
 
 
 @pytest.mark.parametrize("latitude_first", [False, True], ids=["ra-first", "dec-first"])
