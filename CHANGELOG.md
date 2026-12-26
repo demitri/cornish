@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 (2026-12-24)
+## 2.0.0 (2026-12-26)
 
 Changes since 1.1. The 1.1 package on PyPI cannot be imported: its subpackages
 are missing.
