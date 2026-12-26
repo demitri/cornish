@@ -27,7 +27,8 @@ def test_js_conformance_suite_passes():
 	if node is None:
 		pytest.skip("node is not installed; the JS conformance suite cannot run here")
 
-	result = subprocess.run([node, "--test"], cwd=STATIC_DIRECTORY,
+	# the count below reads TAP; node's default reporter differs between versions
+	result = subprocess.run([node, "--test", "--test-reporter=tap"], cwd=STATIC_DIRECTORY,
 	                        capture_output=True, text=True)
 	if result.returncode != 0:
 		pytest.fail("the cornish-view.js conformance suite failed:\n"
