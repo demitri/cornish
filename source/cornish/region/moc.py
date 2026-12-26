@@ -499,6 +499,11 @@ class ASTMoc(ASTRegion):
 		selected = (np.isnan(mask) if is_nan else mask == value).astype(np.uint8)
 		frameset = _image_frameset(wcs, mask.shape)
 
+		# AST segfaults on some builds (macOS arm64) if the central pixel is off the sky
+		centre = frameset.tran([[(mask.shape[1] + 1) / 2], [(mask.shape[0] + 1) / 2]], True)
+		if not (np.isfinite(centre).all() and np.all(centre != Ast.BAD)):
+			raise ValueError("AST can't choose cells for this image: its central pixel is off the sky.")
+
 		# with nothing selected, AST only sets the order that suits the pixel size
 		probe = Ast.Moc()
 		try:
