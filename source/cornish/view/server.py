@@ -36,6 +36,7 @@ import re
 import secrets
 import select
 import socket as socket_module
+import socketserver
 import stat
 import sys
 import threading
@@ -488,6 +489,12 @@ class ViewServer(ThreadingHTTPServer):
 		self.token = token
 		self.stopping = False
 		self._thread = None
+
+	def server_bind(self):
+		# HTTPServer also asks the resolver for the host's name, which can take longer
+		# than ensure_daemon waits (macOS); nothing here uses the answer
+		socketserver.TCPServer.server_bind(self)
+		self.server_name, self.server_port = self.server_address[:2]
 
 	def handle_error(self, request, client_address):
 		'''
