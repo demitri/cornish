@@ -21,6 +21,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: source/setup.py
+      # the packaging test builds with the installed setuptools; some runners' is too old
+      - run: pip install --upgrade setuptools
       - run: pip install -e ./source pytest matplotlib fitsio setuptools wheel mocpy astropy-healpix flask jsonschema regions
       - run: pytest source/tests
 
