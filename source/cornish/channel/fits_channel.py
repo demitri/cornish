@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 
 import logging
+import re
 from typing import Union
 
 import numpy as np
@@ -27,6 +28,23 @@ except ImportError:
 __all__ = ['ASTFITSChannel']
 
 logger = logging.getLogger("cornish") # cornish logger
+
+
+def _card_records(image):
+	"""Split an Astropy card image into the physical records expected by AST."""
+	# A record may end in padding, and "CONTINUE" can be literal text.
+	records = [image[i:i+80] for i in range(0, len(image), 80)]
+	for i, record in enumerate(records):
+		# Astropy can split an escaped apostrophe ('') between two records.
+		# AST parses each separately, so give that pair its own continuation.
+		if (i + 1 < len(records) and records[i+1].startswith("CONTINUE  ''")
+		        and re.fullmatch(r"(?:[^']+= |CONTINUE  )'(?:[^']|'')*'&'", record)):
+			yield record[:-3] + "&'"
+			yield "CONTINUE  '''&'"
+			records[i+1] = records[i+1].replace("CONTINUE  ''", "CONTINUE  '", 1)
+		else:
+			yield record
+
 
 class ASTFITSChannel(ASTChannel):
 	'''
@@ -216,20 +234,7 @@ class ASTFITSChannel(ASTChannel):
 			#	#return
 
 			if _astropy_available and isinstance(card, astropy.io.fits.card.Card):
-				#self.astObject.putfits(card.image)
-				if len(card.image) > 80 and "&'CONTINUE" in card.image:
-					# Astropy will concatenate long strings into one card, e.g.
-					#    "SEXCAT  = '/home/eisa2/fltops/pipe/01-vsn/03000-MISDR1_24278_0266/d/00-visits/&'CONTINUE  '0001-img/07-try/MISDR1_24278_0266_0001-nd-cat.fits'
-					# Split them back up again.
-					cards = card.image.split("CONTINUE")
-					self.astObject.putfits(cards.pop(0), overwrite)
-					for c in cards:
-						self.astObject.putfits("CONTINUE"+c, overwrite)
-					self.astObject.retainfits()
-					return
-				else:
-					fits_header_card = card.image
-					#return
+				fits_header_card = card.image
 
 			elif isinstance(card, str):
 				if len(card) <= 80:
@@ -282,9 +287,8 @@ class ASTFITSChannel(ASTChannel):
 #				else:
 #					raise Exception("Not implemented: handle value of type '{0}'.".format(type(value)))
 
-		assert len(fits_header_card) <= 80, "The FITS card is incorrectly formatted (>80 char) or a bad value has been given: \"{0}\"".format(fits_header_card)
-
-		self.astObject.putfits(fits_header_card, overwrite)
+		for record in _card_records(fits_header_card):
+			self.astObject.putfits(record, overwrite)
 		self.astObject.retainfits() # this a single flag -> turn into a top level property
 
 	def valueForKeyword(self, keyword=None):
