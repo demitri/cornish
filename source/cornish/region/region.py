@@ -1525,40 +1525,46 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 
 	def maskOnto(self, image=None, mapping=None, fits_coordinates:bool=True, lower_bounds=None, mask_inside=True, mask_value=float("NaN")):
 		'''
-		Apply this region as a mask on top of the provided image; note: the image values are overwritten!
+		Set the pixels of an image that are inside this region to ``mask_value``.
+		The image is changed in place. A pixel is inside when its centre is.
 
-		:param image: numpy.ndarray of pixel values (or other array of values)
-		:param mapping: mapping from this region to the pixel coordinates of the provided image
-		:param fits_coordinates: use the pixel coordinates of a FITS file (i.e. origin = [0.5, 0.5] for 2D)
-		:param lower_bounds: lower bounds of provided image, only specify if not using FITS coordinates
-		:param mask_inside: True: mask the inside of this region; False: mask outside of this region
-		:param mask_value: the value to set the masked image pixels to
-		:returns: number of pixels in image masked
+		Each pixel's centre is carried to this region's coordinates by the
+		inverse of ``mapping`` and tested against the region there, so the
+		answer holds for any projection (all-sky images too) and any size of
+		region. A pixel with no position in the region's coordinates (one off
+		the edge of an all-sky projection) is outside.
+
+		:param image: a NumPy array of real or integer pixel values, indexed ``[axis 2, axis 1]``
+		:param mapping: an :class:`~cornish.ASTMapping` from this region's
+			coordinates to the pixel coordinates of the image (it must have an inverse)
+		:param fits_coordinates: the first pixel is centred on (1, 1), as in FITS
+		:param lower_bounds: with ``fits_coordinates=False``, the pixel index (a whole number) of the first pixel along each axis
+		:param mask_inside: True: set the pixels inside this region; False: those outside
+		:param mask_value: the value to set (a whole number for an image of integers)
+		:returns: the number of pixels set
 		'''
+		from . import _mask # avoid circular import
 
 		if image is None or mapping is None:
 			raise ValueError("Both an 'image' and a 'mapping' are required to mask an image.")
-
-		# coded now for numpy arrays, but set ndim,shape for anything else
-		ndim = len(image.shape)
-
-		# assert number of axes in image == # of outputs in the mapping
-		if ndim != mapping.numberOfOutputCoordinates:
-			raise ValueError(f"The number of dimensions in the provided image ({ndim}) does not match the number of output dimensions of the provided mapping ({mapping.numberOfOutputCoordinates}).")
+		if not isinstance(image, np.ndarray):
+			raise TypeError(f"Expected a numpy array as the image (got '{type(image).__name__}').")
+		if isinstance(image, np.ma.MaskedArray):
+			raise TypeError("A masked array is not taken: its mask would be dropped. Give the plain "
+			                "array, with NaN at the pixels to leave out.")
+		if not isinstance(mapping, ASTMapping):
+			raise TypeError(f"Expected 'mapping' to be an ASTMapping (got '{type(mapping).__name__}').")
+		ast_mapping = mapping.astObject
+		if image.ndim != ast_mapping.Nout:
+			raise ValueError(f"The number of dimensions in the provided image ({image.ndim}) does not match the number of output dimensions of the provided mapping ({ast_mapping.Nout}).")
 
 		if fits_coordinates:
-			# use the pixel coordinates for FITS files -> origin at [0.5, 0.5]
-			lower_bounds = [0.5 for x in range(ndim)]
-		else:
-			# must use provided lower bounds
-			if lower_bounds is None:
-				raise ValueError("'lower_bounds' must be provided (or specify 'fits_coordinates=True' to use FITS coordinates.")
-#		upper_bounds = list()
-#		for idx, n in enumerate(shape):
-#			upper_bounds.append(lower_bounds[idx] + n)
-
-		npix_masked = self.astObject.mask(mapping.astObject, mask_inside, lower_bounds, image, mask_value)
-		return npix_masked
+			if lower_bounds is not None:
+				raise ValueError("'lower_bounds' is taken only with 'fits_coordinates=False': with FITS coordinates the first pixel is 1.")
+			lower_bounds = [1] * image.ndim
+		elif lower_bounds is None:
+			raise ValueError("'lower_bounds' must be provided (or specify 'fits_coordinates=True' to use FITS coordinates.")
+		return _mask.mask(self.astObject, image, ast_mapping, lower_bounds, mask_inside, mask_value)
 
 	def regionWithMapping(self, map=None, frame=None) -> ASTRegion:
 		'''

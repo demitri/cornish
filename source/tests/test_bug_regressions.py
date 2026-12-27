@@ -11,6 +11,9 @@ import numpy as np
 import pytest
 import astropy.units as u
 import starlink.Ast as Ast
+from astropy.coordinates import SkyCoord
+from astropy.io import fits
+from astropy.wcs import WCS
 
 from cornish import (ASTCircle, ASTPolygon, ASTICRSFrame, ASTCompoundRegion, ASTFrameSet,
                      ASTSkyFrame, ASTFITSChannel)
@@ -181,3 +184,32 @@ def test_fromPointsOnSkyFrame_without_an_area_raises(points):
 	''' was: a two-vertex "polygon" holding most of the sky, or ZeroDivisionError '''
 	with pytest.raises(ValueError):
 		ASTPolygon.fromPointsOnSkyFrame(frame=ASTICRSFrame(), points=np.array(points, float))
+
+
+@pytest.mark.parametrize("dtype, value", [(">f4", float("nan")), ("<f8", -1.0), (">i2", -1), ("<u8", 7)])
+@pytest.mark.parametrize("mask_inside", [True, False])
+def test_maskOnto_sets_the_pixels_astropy_places_inside(dtype, value, mask_inside):
+	'''maskOnto raised TypeError on every call (five arguments to pyast's Region.mask, which takes six).'''
+	header = fits.Header()
+	for keyword, card in dict(NAXIS=2, NAXIS1=120, NAXIS2=80, CTYPE1="RA---TAN", CTYPE2="DEC--TAN",
+	                          CRVAL1=150.0, CRVAL2=2.2, CRPIX1=33.0, CRPIX2=51.0, RADESYS="ICRS",
+	                          CD1_1=-0.00094, CD1_2=0.00034, CD2_1=0.00034, CD2_2=0.00094).items():
+		header[keyword] = card
+	# by astropy: the pixels whose centres are within the radius
+	y, x = np.mgrid[0:80, 0:120]
+	inside = WCS(header).pixel_to_world(x, y).separation(SkyCoord(150.01 * u.deg, 2.19 * u.deg)).deg < 0.025
+	assert 1000 < inside.sum() < inside.size
+	chosen = inside if mask_inside else ~inside
+	changed = (lambda data: np.isnan(data)) if isinstance(value, float) and np.isnan(value) else (lambda data: data == value)
+
+	circle = ASTCircle(frame=ASTICRSFrame(), center=[150.01, 2.19], radius=0.025 * u.deg)
+	to_pixels = ASTFrameSet.fromFITSHeader(header).mapping.inverseMapping()
+	image = np.full((80, 120), 3, dtype=dtype)
+	assert circle.maskOnto(image, mapping=to_pixels, mask_inside=mask_inside, mask_value=value) == chosen.sum()
+	assert (changed(image) == chosen).all() and (image[~chosen] == 3).all()
+
+	# a part of the image whose first pixel is (21, 11)
+	part = np.full((70, 100), 3, dtype=dtype)
+	circle.maskOnto(part, mapping=to_pixels, fits_coordinates=False, lower_bounds=[21, 11],
+	                mask_inside=mask_inside, mask_value=value)
+	assert (changed(part) == chosen[10:, 20:]).all()

@@ -40,6 +40,10 @@ Check results computed with 1.1 (installed from its source).
   `toPolygon()`, `ASTFrameSet.convertPoints` with a list, adding an `astropy`
   quantity to a circle's radius, pickling a region, and the matplotlib
   `SkyPlot`.
+* **`ASTRegion.maskOnto` raised `TypeError` on every call.** It now masks, on
+  any projection: each pixel's centre is tested against the region. With
+  `fits_coordinates=False`, `lower_bounds` are the pixel indices of the first
+  pixel (whole numbers), not the coordinates of its corner.
 
 ### Raises now, and answered before
 
