@@ -6,6 +6,8 @@ from cornish.channel import ASTFITSChannel
 from cornish import ASTFrameSet, ASTCircle, ASTICRSFrame
 from astropy.io import fits
 
+# The image is SDSS frame-r-000094-5-0131.fits, read from the working directory:
+# https://data.sdss.org/sas/dr17/eboss/photoObj/frames/301/94/5/frame-r-000094-5-0131.fits.bz2
 hdu_list = fits.open("frame-r-000094-5-0131.fits")
 hdu1 = hdu_list[0]
 
@@ -49,9 +51,10 @@ circle_region = ASTCircle(frame=new_frameset.currentFrame,
 # get mapping from region to pixel
 region2pixel_mapping = new_frameset.mapping.inverseMapping()
 
-region.mask(map=region2pixel_mapping,
-			mask_inside=True,
-			fits_coordinates=True,
-			image=hdu1.data) #note overwrites image
+n_masked = circle_region.maskOnto(image=hdu1.data, #note overwrites image
+								  mapping=region2pixel_mapping,
+								  mask_inside=True,
+								  fits_coordinates=True)
+print(f"{n_masked} pixels masked")
 			
 

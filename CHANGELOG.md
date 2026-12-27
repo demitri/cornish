@@ -38,8 +38,8 @@ Check results computed with 1.1 (installed from its source).
   `ASTRegion.fromFITSHeader`, `ASTSkyFrame.fromFITSHeader`,
   `ASTCircle(ast_object=...)`, `ASTCompoundRegion.componentRegions()` and
   `toPolygon()`, `ASTFrameSet.convertPoints` with a list, adding an `astropy`
-  quantity to a circle's radius, pickling a region, and the matplotlib
-  `SkyPlot`.
+  quantity to a circle's radius, pickling a region, the matplotlib `SkyPlot`,
+  `ASTFrameSet.addToBaseFrame` and `ASTRegion.mapRegionMesh`.
 * **`ASTRegion.maskOnto` raised `TypeError` on every call.** It now masks, on
   any projection: each pixel's centre is tested against the region. With
   `fits_coordinates=False`, `lower_bounds` are the pixel indices of the first

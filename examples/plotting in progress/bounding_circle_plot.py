@@ -15,14 +15,16 @@ from cornish.plot.matplotlib import SkyPlot
 
 import matplotlib.pyplot as plt
 
-filename = "/Users/demitri/Documents/Repositories/GitLab/Nightlight/Nightlight/Sample FITS files/frame-r-006073-4-0063.fits.bz2"
+# The image is SDSS frame-r-006073-4-0063.fits.bz2, read from the working directory:
+# https://data.sdss.org/sas/dr17/eboss/photoObj/frames/301/6073/4/frame-r-006073-4-0063.fits.bz2
+filename = "frame-r-006073-4-0063.fits.bz2"
 
 hdu_list = fits.open(filename)
 hdu = hdu_list[0]
 
 fits_bc = ASTPolygon.fromFITSHeader(hdu.header).boundingCircle()
 
-bc = ASTCircle(frame=fits_bc.frame,
+bc = ASTCircle(frame=fits_bc.frame(),
 			   center=fits_bc.center,
 			   radius=1.15*fits_bc.radius)
 

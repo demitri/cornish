@@ -1536,7 +1536,12 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 
 		:param image: a NumPy array of real or integer pixel values, indexed ``[axis 2, axis 1]``
 		:param mapping: an :class:`~cornish.ASTMapping` from this region's
-			coordinates to the pixel coordinates of the image (it must have an inverse)
+			coordinates to the pixel coordinates of the image (it must have an
+			inverse). For an image with a FITS header:
+			``ASTFrameSet.fromFITSHeader(header).mapping.inverseMapping()``.
+			A mapping given the wrong way round (pixels to sky) cannot be told
+			from a region that lies off the image: no pixel is set and 0 is
+			returned. A frame set that runs from pixels to the sky is refused.
 		:param fits_coordinates: the first pixel is centred on (1, 1), as in FITS
 		:param lower_bounds: with ``fits_coordinates=False``, the pixel index (a whole number) of the first pixel along each axis
 		:param mask_inside: True: set the pixels inside this region; False: those outside
@@ -1555,6 +1560,13 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		if not isinstance(mapping, ASTMapping):
 			raise TypeError(f"Expected 'mapping' to be an ASTMapping (got '{type(mapping).__name__}').")
 		ast_mapping = mapping.astObject
+		if ast_mapping.Nin != self.astObject.Naxes:
+			raise ValueError(f"The mapping takes {ast_mapping.Nin} coordinates and this region has {self.astObject.Naxes}: "
+			                 f"it must run from this region's coordinates to the pixels of the image.")
+		if isinstance(ast_mapping, Ast.FrameSet) and bridge.is_sky(self.astObject) \
+		   and not bridge.is_sky(ast_mapping.getframe(Ast.BASE)) and bridge.is_sky(ast_mapping):
+			raise ValueError("This frame set runs from pixels to the sky, and 'mapping' must run from this region's "
+			                 "coordinates to the pixels: give its inverse (frame_set.mapping.inverseMapping()).")
 		if image.ndim != ast_mapping.Nout:
 			raise ValueError(f"The number of dimensions in the provided image ({image.ndim}) does not match the number of output dimensions of the provided mapping ({ast_mapping.Nout}).")
 
@@ -1608,23 +1620,11 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 	def mapRegionMesh(self, mapping=None, frame=None):
 		'''
 		Returns a new ASTRegion that is the same as this one but with the specified coordinate system.
+		The same as :meth:`regionWithMapping`, which takes more types (``astMapRegion``).
 
-		Parameters
-		----------
-		mapping : `~cornish.mapping.ASTMapping` class
-			The mapping to transform positions from the current ASTRegion to those specified by the given frame.
-		frame : `~cornish.frame.ASTFrame` class
-			Coordinate system frame to convert the current ASTRegion to.
-
-		Returns
-		-------
-		region : `ASTRegion`
-			A new region object covering the same area but in the frame specified in `frame`.
-
-		Raises
-		------
-		Exception
-			An exception is raised for missing parameters.
+		:param mapping: an :class:`~cornish.ASTMapping` that carries positions of this region to the given frame
+		:param frame: the :class:`~cornish.ASTFrame` of the new region
+		:returns: a new region covering the same area, in ``frame``
 		'''
 		if mapping is None or frame is None:
 			raise ValueError("A mapping and frame is required to be passed to 'mapRegionMesh'.")
@@ -1636,7 +1636,7 @@ class ASTRegion(ASTFrame, metaclass=ABCMeta):
 		if not isinstance(frame, ASTFrame):
 			raise TypeError("The object passed to 'frame' needs to be an ASTFrame object.")
 
-		self.astObject.mapregionmesh( mapping, frame )
+		return self.regionWithMapping(map=mapping, frame=frame)
 
 	def boundaryPointMesh(self, npoints:int=None) -> np.ndarray:
 		'''

@@ -1,7 +1,5 @@
 #!/usr/bin/env python
 
-# WORK IN PROGRESS - this script doesn't work yet.
-
 import cornish
 from cornish.mapping import ASTSkyFrame, ASTFrameSet
 import starlink.Ast as Ast
@@ -17,6 +15,6 @@ gaia_frame.epoch = 2015.5
 frame_set_converter = ASTFrameSet.fromFrames(gaia_frame, j2000_frame)
 print(frame_set_converter.astObject)
 
-#print(frame_set_converter.convert([12.345], [-32.44]))
-print(frame_set_converter.convert([1.5], [-0.57]))
+# one (longitude, latitude) pair in degrees
+print(frame_set_converter.convertPoints([[12.345, -32.44]]))
 

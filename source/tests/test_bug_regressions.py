@@ -18,6 +18,7 @@ from astropy.wcs import WCS
 from cornish import (ASTCircle, ASTPolygon, ASTICRSFrame, ASTCompoundRegion, ASTFrameSet,
                      ASTSkyFrame, ASTFITSChannel)
 from cornish.mapping import ASTMapping
+from cornish.exc import CoordinateSystemsCouldNotBeMapped
 
 
 def test_circle_from_ast_object():
@@ -213,3 +214,41 @@ def test_maskOnto_sets_the_pixels_astropy_places_inside(dtype, value, mask_insid
 	circle.maskOnto(part, mapping=to_pixels, fits_coordinates=False, lower_bounds=[21, 11],
 	                mask_inside=mask_inside, mask_value=value)
 	assert (changed(part) == chosen[10:, 20:]).all()
+
+	# refused where it is certain: a frame set that runs from pixels to the sky,
+	# and a mapping that does not start from the region's coordinates
+	with pytest.raises(ValueError, match="pixels to the sky"):
+		circle.maskOnto(image, mapping=ASTFrameSet.fromFITSHeader(header), mask_value=value)
+	with pytest.raises(ValueError, match="coordinates"):
+		circle.maskOnto(np.zeros((80, 120, 4)), mapping=ASTMapping(ast_object=Ast.UnitMap(3)), mask_value=0.0)
+
+
+def test_addToBaseFrame_joins_the_frame_by_the_conversion_astropy_gives():
+	'''addToBaseFrame raised TypeError on every call (no mapping was given to pyast's addframe).'''
+	positions = SkyCoord([30.0, 150.0, 266.4, 10.0] * u.deg, [45.0, 2.2, -29.0, -80.0] * u.deg, frame="icrs")
+	frame_set = ASTFrameSet(base_frame=ASTICRSFrame())
+	frame_set.addToBaseFrame(ASTSkyFrame(system="GALACTIC"))
+	assert frame_set.currentFrame.system == "GALACTIC" and frame_set.baseFrame.system == "ICRS"
+	galactic = frame_set.convertPoints(np.array([positions.ra.deg, positions.dec.deg]).T)
+	# AST and astropy differ by about a milliarcsecond between the systems
+	separation = SkyCoord(galactic[:, 0] * u.deg, galactic[:, 1] * u.deg, frame="galactic").separation(positions.galactic)
+	assert separation.max() < 10 * u.mas
+
+	with pytest.raises(CoordinateSystemsCouldNotBeMapped):
+		ASTFrameSet(base_frame=ASTICRSFrame()).addToBaseFrame(Ast.Frame(2))
+	with pytest.raises(TypeError):
+		ASTFrameSet(base_frame=ASTICRSFrame()).addToBaseFrame("GALACTIC")
+
+
+def test_mapRegionMesh_gives_the_region_in_the_other_system():
+	'''mapRegionMesh raised AttributeError on every call (pyast has no mapregionmesh; astMapRegion is mapregion).'''
+	polygon = ASTPolygon(frame=ASTICRSFrame(), points=[[31.0, 46.5], [32.0, 45.0], [30.0, 45.0]])
+	galactic = ASTSkyFrame(system="GALACTIC")
+	conversion = ASTFrameSet(ast_object=polygon.frame().astObject.convert(galactic.astObject, ""))
+	mapped = polygon.mapRegionMesh(mapping=conversion.mapping, frame=galactic)
+	assert mapped.frame().system == "GALACTIC"
+	# positions inside and outside the triangle, carried to galactic by astropy
+	for (ra, dec), inside in [((31.0, 45.6), True), ((31.0, 46.4), True), ((30.2, 45.1), True), ((31.8, 45.1), True),
+	                          ((31.0, 44.9), False), ((30.2, 46.0), False), ((32.0, 46.0), False), ((211.0, -45.6), False)]:
+		there = SkyCoord(ra * u.deg, dec * u.deg, frame="icrs").galactic
+		assert mapped.containsPoint([there.l.deg, there.b.deg]) is inside

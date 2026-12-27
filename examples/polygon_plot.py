@@ -136,7 +136,7 @@ grf = Grf.grf_matplotlib( ax_plot )
 
 # box in graphics coordinates (area to draw on, dim of plot)
 #plot = Ast.Plot( frameset.astObject, gbox, bbox, grf )
-plot = Ast.Plot( pix2sky_mapping.astObject, gbox, bbox, grf, options="Uni1=ddd:mm:ss" )
+plot = Ast.Plot( pix2sky_mapping.astObject, gbox, bbox, grf )
  #, options="Grid=1" )
 #plot.set( "Colour(border)=2, Font(textlab)=3" );
 

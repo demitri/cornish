@@ -15,7 +15,7 @@ from astropy.coordinates import SkyCoord
 from ... import ASTObject
 from .frame import ASTFrame
 from ..mapping import ASTMapping
-from ...exc import FrameNotFoundException
+from ...exc import FrameNotFoundException, CoordinateSystemsCouldNotBeMapped
 from ... import _pyast_bridge as bridge
 from ..._validation import as_integer
 from ..._registry import register_frame, frame_from_ast
@@ -205,19 +205,39 @@ class ASTFrameSet(ASTFrame):
 
 	def addToBaseFrame(self, frame=None):
 		'''
-		Add a new frame to this frame set's base frame.
+		Add a frame to this frame set, joined to its base frame. The new frame
+		becomes the current frame.
 
+		The mapping from the base frame to the new frame is the one AST finds
+		between their coordinate systems (``astConvert``): between two sky
+		systems, say.
+
+		.. code-block:: python
+
+		    frame_set = ASTFrameSet(base_frame=ASTICRSFrame())
+		    frame_set.addToBaseFrame(ASTSkyFrame(system="GALACTIC"))
+		    frame_set.convertPoints([[30.0, 45.0]])   # ICRS to galactic
+
+		:param frame: the frame to add (an :class:`ASTFrame` or ``starlink.Ast.Frame``)
+		:raises cornish.exc.CoordinateSystemsCouldNotBeMapped: AST finds no
+			mapping between the base frame and ``frame``, or only one of the
+			two is on the sky
 		'''
-
-		# Ref: http://starlink.eao.hawaii.edu/devdocs/sun211.htx/sun211ss5.html#xref_astAddFrame
-		# addframe( iframe, map, frame )
-
 		if frame is None:
 			raise ValueError("frame must be provided to 'addToBaseFrame'")
+		if isinstance(frame, ASTFrame):
+			frame = frame.astObject
+		if not isinstance(frame, Ast.Frame):
+			raise TypeError(f"Expected 'frame' to be an ASTFrame or a starlink.Ast.Frame (got '{type(frame).__name__}').")
 
-		iframe = Ast.BASE # add to base frame
-		map = None
-		self.astObject.addframe(iframe, map, frame)
+		base = self.astObject.getframe(Ast.BASE).copy()
+		new_frame = bridge.current_frame_of(frame, copy=True)
+		# AST would join a sky frame and a plain frame by a unit mapping
+		conversion = None if bridge.is_sky(base) != bridge.is_sky(new_frame) else base.convert(new_frame, "")
+		if conversion is None:
+			raise CoordinateSystemsCouldNotBeMapped(
+				"AST finds no mapping between this frame set's base frame and the frame to add.")
+		self.astObject.addframe(Ast.BASE, conversion.getmapping(Ast.BASE, Ast.CURRENT), frame)
 
 	@property
 	def mapping(self):

@@ -4,6 +4,7 @@ import sys
 import warnings
 
 import numpy as np
+import astropy.units as u
 from cornish import ASTFrameSet, ASTRegion, ASTFITSChannel
 
 from astropy.io import fits
@@ -16,6 +17,8 @@ import starlink.Atl as Atl
 warnings.filterwarnings(action="ignore", message="The following header keyword is invalid or follows an unrecognized non-standard convention")
 
 # create region from FITS image
+# The image is SDSS frame-r-000094-5-0131.fits, read from the working directory:
+# https://data.sdss.org/sas/dr17/eboss/photoObj/frames/301/94/5/frame-r-000094-5-0131.fits.bz2
 hdu_list = fits.open("frame-r-000094-5-0131.fits")
 polygon = ASTRegion.fromFITSHeader(hdu_list[0].header)
 
